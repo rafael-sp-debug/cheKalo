@@ -67,6 +67,8 @@ Un bot de chat que ajusta la cuenta a lo que de verdad se entregó y manda el co
 
 - [Arquitectura](docs/arquitectura.md)
 - [Plan de trabajo](docs/plan-de-trabajo.md)
+- [Procesos del equipo](docs/procesos.md): instalar, probar, cobro de prueba y ramas
+- [Despliegue](despliegue/README.md)
 
 ## Llaves y datos privados
 
