@@ -60,11 +60,23 @@ def test_acepta_numeros_y_textos_como_los_guarda_excel():
     assert pedido.lineas == [LineaExcel("Agua", 5, 330)]
 
 
+@pytest.mark.parametrize("precio, centavos", [(0.1, 10), (19.99, 1999), (180, 18000)])
+def test_precio_exacto(precio, centavos):
+    assert leer(archivo(cambiar(precio=precio)))[0].lineas[0].precio_centavos == centavos
+
+
+def test_enteros_guardados_con_punto_cero():
+    contenido = reescribir(archivo(cambiar(pedido=1001, telefono=5512345678)),
+                           lambda xml: re.sub(rb"<v>(1001|5512345678)</v>", rb"<v>\1.0</v>", xml))
+    (pedido,) = leer(contenido)
+    assert (pedido.folio, pedido.telefono) == ("1001", "5512345678")
+
+
 @pytest.mark.parametrize("columna, valor", [
     ("pedido", None), ("pedido", datetime.datetime(2026, 12, 5)), ("tienda", "   "), ("articulo", "#N/A"),
-    ("telefono", 550000001), ("telefono", "+52 5500000001"), ("telefono", "٥٥٠٠٠٠٠٠٠١"),
+    ("telefono", 551234567), ("telefono", "+52 5500000001"), ("telefono", "٥٥٠٠٠٠٠٠٠١"),
     ("cantidad", 0), ("cantidad", -1), ("cantidad", 1.5), ("articulo", True), ("cantidad", "1e999999"),
-    ("precio", 0), ("precio", 10.005), ("precio", "$90"), ("precio", "NaN"), ("precio", None), ("precio", 1_000_001),
+    ("precio", 0), ("precio", 1.005), ("precio", "$90"), ("precio", "NaN"), ("precio", None), ("precio", 1_000_001),
 ])
 def test_valor_invalido_dice_fila_y_columna(columna, valor):
     (error,) = errores(archivo(BUENA, cambiar(**{columna: valor})))
@@ -92,7 +104,7 @@ def test_no_pierde_filas_si_el_archivo_declara_mal_su_tamano():
 
 @pytest.mark.parametrize("encabezado", [COLUMNAS[:5], (*COLUMNAS, "descuento"), COLUMNAS[::-1], ()])
 def test_encabezado_distinto(encabezado):
-    assert "primera fila" in errores(archivo(BUENA, encabezado=encabezado))[0]
+    assert errores(archivo(BUENA, encabezado=encabezado))[0].startswith("Fila 1: ")
 
 
 def test_limite_de_filas():

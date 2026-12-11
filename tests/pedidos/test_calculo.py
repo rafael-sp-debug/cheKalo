@@ -1,11 +1,18 @@
 import pytest
 
-from chekalo.pedidos.calculo import importe
+from chekalo.pedidos.calculo import importe, pesos
 
 
 def test_ejemplo_del_readme():
     assert importe(10, 18000) + importe(5, 9000) + importe(4, 12000) == 273000
     assert importe(10, 18000, faltante=2) + importe(5, 9000) + importe(4, 12000, danada=1) == 225000
+
+
+@pytest.mark.parametrize("centavos, texto", [
+    (273000, "$2,730.00"), (225000, "$2,250.00"), (16, "$0.16"), (5, "$0.05"), (0, "$0.00"), (123456789, "$1,234,567.89"),
+])
+def test_pesos(centavos, texto):
+    assert pesos(centavos) == texto
 
 
 def test_nada_llego():

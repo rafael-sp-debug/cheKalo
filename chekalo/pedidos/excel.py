@@ -50,7 +50,7 @@ def leer(contenido: bytes) -> list[PedidoExcel]:
         raise ExcelInvalido(["No se pudo leer el archivo. Guárdalo en Excel como .xlsx."]) from error
 
     if encabezado != COLUMNAS:
-        raise ExcelInvalido([f"La primera fila debe decir exactamente: {', '.join(COLUMNAS)}."])
+        raise ExcelInvalido([f"Fila 1: debe decir exactamente: {', '.join(COLUMNAS)}."])
     if not filas:
         raise ExcelInvalido(["El archivo no tiene pedidos."])
     if len(filas) > MAX_FILAS:
@@ -106,6 +106,9 @@ def _texto(valor: object) -> str:
         raise ValueError("está vacío o es una fórmula sin valor guardado")
     if isinstance(valor, bool) or not isinstance(valor, (str, int, float)) or valor in ERROR_CODES:
         raise ValueError("no es un texto; ponle formato de texto a la celda")
+    if isinstance(valor, float):
+        # Excel trabaja con 15 cifras: 1.1 * 3 se guarda como 3.3000000000000003 y un teléfono puede traer ".0".
+        return format(valor, ".15g")
     return " ".join(str(valor).split())
 
 
@@ -117,8 +120,7 @@ def _telefono(valor: object) -> str:
 
 
 def _numero(valor: object) -> Decimal:
-    # Excel trabaja con 15 cifras: 1.1 * 3 queda guardado como 3.3000000000000003.
-    texto = format(valor, ".15g") if isinstance(valor, float) else _texto(valor)
+    texto = _texto(valor)
     try:
         numero = Decimal(texto)
     except InvalidOperation:
