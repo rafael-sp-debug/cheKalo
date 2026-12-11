@@ -18,7 +18,7 @@ Un bot de chat que ajusta la cuenta a lo que de verdad se entregó y manda el co
 
 ## Cómo funcionaría
 
-1. **Alta:** el proveedor sube un Excel con tienda, teléfono, artículo, cantidad y precio.
+1. **Alta:** el proveedor sube un Excel con folio del pedido, tienda, teléfono, artículo, cantidad y precio.
 2. **Verificación:** la tienda acepta en el chat y paga un cobro de prueba de $0.01.
 3. **Entrega:** el repartidor abre el pedido y marca "Entrega completa" o escribe qué faltó o llegó dañado.
 4. **Evidencia:** si hubo un problema, el bot pide una foto de lo dañado o de lo que sí se entregó.
@@ -62,6 +62,11 @@ Un bot de chat que ajusta la cuenta a lo que de verdad se entregó y manda el co
 - [ ] Ventas a consignación
 
 **Después:** códigos por caja, facturación, crédito, inventario y rutas.
+
+## Documentos
+
+- [Arquitectura](docs/arquitectura.md)
+- [Plan de trabajo](docs/plan-de-trabajo.md)
 
 ## Llaves y datos privados
 
