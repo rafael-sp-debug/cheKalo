@@ -6,8 +6,8 @@ El diseño completo está en [arquitectura.md](arquitectura.md). Cada tarea tien
 
 ## Quién lleva qué
 
-- **Persona A: dinero y servidor.** API de Pey, cobros, avisos de pago, página web y despliegue.
-- **Persona B: conversación y pedido.** Excel, cálculo, estados del pedido, bot de Telegram e interpretación de mensajes.
+- **Persona A, Rafael (`rafael-sp-debug`): dinero y servidor.** API de Pey, cobros, avisos de pago, página web y despliegue.
+- **Persona B, Jaaziel (`Jaaziel21`): conversación y pedido.** Excel, cálculo, estados del pedido, bot de Telegram e interpretación de mensajes.
 
 **La única espera obligada al inicio es la tarea 001:** A la termina el viernes antes de mediodía y B la necesita para empezar la 006. Mientras tanto, B hace la 002, que no depende de nada.
 
@@ -55,7 +55,7 @@ Las llaves y los tokens van en el archivo `.env` de cada quien. Nunca en GitHub,
 
 ## Cómo trabajamos en GitHub
 
-1. Asígnate el issue antes de empezar.
+1. Toma el siguiente issue asignado a ti, en el orden del calendario.
 2. Crea una rama desde `main` con el número de la tarea, por ejemplo `004-cobros`.
 3. Abre un pull request pequeño que diga `Closes #N`, con el número del issue.
 4. La otra persona lo revisa. Si es `critico`, lee el cambio completo antes de fusionar.
