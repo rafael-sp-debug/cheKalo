@@ -1,0 +1,52 @@
+# Llaves y configuración privada
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Datos reales de clientes: pedidos, fotos y bases de datos
+/data/
+/uploads/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.xlsx
+*.xls
+*.csv
+# Los archivos de ejemplo, con datos inventados, sí se suben
+!/ejemplos/**/*.xlsx
+!/ejemplos/**/*.csv
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Node, por si el panel lo usa
+node_modules/
+.next/
+
+# Registros y temporales
+*.log
+tmp/
+
+# Editores y sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+~$*
