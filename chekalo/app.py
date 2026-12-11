@@ -66,23 +66,31 @@ def _en_construccion() -> str:
             "<title>cheKalo</title><p>La página de cheKalo se está construyendo.</p></html>")
 
 
+# index.html se revalida siempre para que un despliegue se vea sin recargar a la fuerza;
+# los archivos de assets/ llevan hash en el nombre, así que pueden guardarse un año.
+_SIN_CACHE = {"Cache-Control": "no-cache"}
+_INMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
+
+
 def _servir_cliente(dist: Path) -> Callable[[str], Response]:
     """Archivo de dist si existe; si no, index.html para que React resuelva la ruta."""
     raiz = dist.resolve()
     index = raiz / "index.html"
+    assets = raiz / "assets"
 
     def servir(ruta: str) -> Response:
         if ruta.rstrip("/") in _RUTAS_RESERVADAS or ruta.startswith(_PREFIJOS_RESERVADOS):
             raise HTTPException(404)
         if not index.is_file():
             if ruta == "":
-                return HTMLResponse(_en_construccion())
+                return HTMLResponse(_en_construccion(), headers=_SIN_CACHE)
             raise HTTPException(404)
         # resolve() sigue enlaces simbólicos: nada que apunte fuera de dist se sirve.
         candidato = (raiz / ruta).resolve()
-        if candidato.is_relative_to(raiz) and candidato.is_file():
-            return FileResponse(candidato)
-        return FileResponse(index)
+        if candidato.is_relative_to(raiz) and candidato.is_file() and candidato != index:
+            cabeceras = _INMUTABLE if candidato.is_relative_to(assets) else None
+            return FileResponse(candidato, headers=cabeceras)
+        return FileResponse(index, headers=_SIN_CACHE)
 
     return servir
 
