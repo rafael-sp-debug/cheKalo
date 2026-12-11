@@ -1,0 +1,12 @@
+# Caddy obtiene y renueva el certificado solo. DOMINIO se define con `systemctl edit caddy`
+# (Environment=DOMINIO=..., ver el README); sin esa variable Caddy se niega a arrancar, que es lo que se quiere.
+{$DOMINIO} {
+	encode gzip
+	reverse_proxy 127.0.0.1:8000
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+}

@@ -1,0 +1,23 @@
+[Unit]
+Description=cheKalo (web, webhook, conciliador y bot)
+After=network-online.target time-sync.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+User=chekalo
+Group=chekalo
+WorkingDirectory=/opt/chekalo
+# El .env se lee desde WorkingDirectory; permisos 600 y dueño chekalo.
+ExecStart=/opt/chekalo/.venv/bin/uvicorn chekalo.app:app --workers 1 --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/chekalo/data
+
+[Install]
+WantedBy=multi-user.target
