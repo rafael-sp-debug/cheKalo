@@ -175,11 +175,13 @@ CREATE TABLE IF NOT EXISTS pedidos (
   objecion             TEXT,
   creado_en            INTEGER NOT NULL,
   actualizado_en       INTEGER NOT NULL,
-  UNIQUE (proveedor_id, folio),
   FOREIGN KEY (tienda_id, proveedor_id) REFERENCES tiendas(id, proveedor_id),
   CHECK (estado NOT IN ('POR_ACEPTAR', 'ACEPTADO', 'PAGADO')
          OR (total_centavos IS NOT NULL AND total_centavos > 0))
 ) STRICT;
+-- Un pedido cancelado libera su folio, para subirlo corregido.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_pedido_folio ON pedidos(proveedor_id, folio)
+  WHERE estado <> 'CANCELADO';
 CREATE INDEX IF NOT EXISTS ix_pedidos_estado ON pedidos(proveedor_id, estado);
 CREATE INDEX IF NOT EXISTS ix_pedidos_tienda ON pedidos(tienda_id, estado);
 
@@ -312,15 +314,15 @@ Notas: no hay índice único sobre cobros pagados, a propósito. Si el dinero en
 | (nuevo) | `PENDIENTE` | Proveedor confirma la carga del Excel | Archivo completo válido |
 | `PENDIENTE` | `EN_AJUSTE` | Repartidor abre la entrega | Puede repartir ese pedido |
 | `EN_AJUSTE` | `EN_AJUSTE` | Repartidor cambia cantidades | `version` vigente; sube en 1 |
-| `EN_AJUSTE` | `POR_ACEPTAR` | Repartidor confirma el total que vio | `version` vigente y total mayor que 0 |
+| `EN_AJUSTE` | `POR_ACEPTAR` | Repartidor confirma el total que vio | `version` vigente, total mayor que 0 y no mayor que `MONTO_MAXIMO_CENTAVOS` |
 | `EN_AJUSTE` | `CANCELADO` | Repartidor confirma que no se entregó nada | Total igual a 0 |
 | `POR_ACEPTAR` | `ACEPTADO` | Tienda acepta | Teléfono verificado igual al del pedido |
 | `POR_ACEPTAR` | `OBJETADO` | Tienda objeta y escribe por qué | Igual |
 | `OBJETADO` | `EN_AJUSTE` | Repartidor reabre | `version` sube en 1; se conserva la objeción |
-| `PENDIENTE`, `EN_AJUSTE`, `OBJETADO` | `CANCELADO` | Proveedor cancela | Ninguna |
+| `PENDIENTE`, `EN_AJUSTE`, `POR_ACEPTAR`, `OBJETADO` | `CANCELADO` | Proveedor cancela | Ninguna: todavía no existe un cobro |
 | `ACEPTADO` | `PAGADO` | Sistema (A), al registrar el pago | Existe un cobro `PAGADO` |
 
-`PAGADO` y `CANCELADO` son finales. **Un pedido `ACEPTADO` ya no se objeta, edita ni cancela**, porque puede haber un cobro vivo que la API no deja cancelar. Si la tienda no paga, se queda en `ACEPTADO` y puede pedir otro cobro.
+`PAGADO` y `CANCELADO` son finales. **Un pedido `ACEPTADO` ya no se objeta, edita ni cancela**, porque puede haber un cobro vivo que la API no deja cancelar. Si la tienda no paga, se queda en `ACEPTADO` y puede pedir otro cobro. Por eso el monto máximo se revisa al confirmar: si el total lo pasa, `confirmar` lanza `MontoNoPermitido`, el pedido sigue en `EN_AJUSTE` y el proveedor puede cancelarlo y dividirlo.
 
 Cada transición es `UPDATE ... WHERE id=? AND estado=? AND version=?`; si afecta 0 filas, es un error con nombre y no un silencio.
 
@@ -583,7 +585,7 @@ def importar(con, proveedor_id: int, pedidos: list[PedidoExcel]) -> list[int]: .
 def abrir_entrega(con, pedido_id: int, usuario_id: int) -> int: ...            # devuelve version
 def ajustar(con, pedido_id: int, usuario_id: int, version: int, ajustes: list[Ajuste]) -> int: ...
 def agregar_evidencia(con, pedido_id: int, usuario_id: int, file_id: str) -> None: ...
-def confirmar(con, pedido_id: int, usuario_id: int, version: int) -> EstadoPedido: ...
+def confirmar(con, pedido_id: int, usuario_id: int, version: int, maximo_centavos: int) -> EstadoPedido: ...  # MontoNoPermitido si lo pasa
 def aceptar(con, pedido_id: int, usuario_id: int, version: int) -> None: ...   # guarda también el consentimiento
 def objetar(con, pedido_id: int, usuario_id: int, version: int, motivo: str) -> None: ...
 def reabrir(con, pedido_id: int, usuario_id: int) -> int: ...
@@ -596,7 +598,7 @@ Los avisos son filas en `eventos`, escritas en la misma transacción que el camb
 
 ### Doble de prueba
 
-`CobrosFalsos` permite a B terminar el bot sin Pey. Escribe filas reales, para que los disparadores y los avisos se comporten como en producción. A no necesita a B: siembra un pedido `ACEPTADO` con `tests/compartido/semillas.py`.
+`CobrosFalsos` permite a B terminar el bot sin Pey. Escribe filas reales, para que los disparadores y los avisos se comporten como en producción. A no necesita a B: siembra un pedido `ACEPTADO` con `tests/compartido/semillas.py`, con la tienda verificada y la cuenta del proveedor lista.
 
 ```python
 """Doble de ServicioCobros. Solo para pruebas y desarrollo local; nunca llama a Pey."""
@@ -628,6 +630,9 @@ class CobrosFalsos:
                 raise c.PedidoYaPagado(str(pedido_id))
             if p is None or p["estado"] != "ACEPTADO":
                 raise c.PedidoNoCobrable(str(pedido_id))
+            t = self._tienda_cobrable(con, p["tienda_id"], solicitado_por)
+            if t["verificada_en"] is None and not t["es_demo"]:
+                raise c.TiendaSinVerificar(str(p["tienda_id"]))
             return self._crear(con, "PEDIDO", p["tienda_id"], pedido_id,
                                p["total_centavos"], solicitado_por)
         finally:
@@ -636,11 +641,7 @@ class CobrosFalsos:
     async def verificar_tienda(self, tienda_id: int, solicitado_por: int) -> c.Cobro:
         con = conectar(self.ruta_bd)
         try:
-            t = con.execute("SELECT * FROM tiendas WHERE id=?", (tienda_id,)).fetchone()
-            if t is None:
-                raise c.SinPermiso(str(tienda_id))
-            if t["acepto_cobros_en"] is None:
-                raise c.TiendaSinConsentimiento(str(tienda_id))
+            t = self._tienda_cobrable(con, tienda_id, solicitado_por)
             if t["verificada_en"] is not None:
                 raise c.TiendaYaVerificada(str(tienda_id))
             return self._crear(con, "VERIFICACION", tienda_id, None, 1, solicitado_por)
@@ -661,12 +662,20 @@ class CobrosFalsos:
         try:
             with transaccion(con):
                 f = con.execute("SELECT * FROM cobros WHERE id=?", (cobro_id,)).fetchone()
+                if f["estado"] == "PAGADO":
+                    return  # aviso repetido: sin efectos
                 con.execute("UPDATE cobros SET estado='PAGADO', pagado_en=?, actualizado_en=? WHERE id=?",
                             (ahora, ahora, cobro_id))
                 if f["tipo"] == "VERIFICACION":
                     con.execute("UPDATE tiendas SET verificada_en=? WHERE id=?", (ahora, f["tienda_id"]))
                     eventos.emitir(con, c.TipoEvento.VERIFICACION_PAGADA,
                                    tienda_id=f["tienda_id"], cobro_id=cobro_id)
+                    return
+                p = con.execute("SELECT estado FROM pedidos WHERE id=?", (f["pedido_id"],)).fetchone()
+                if p["estado"] == "PAGADO":
+                    eventos.emitir(con, c.TipoEvento.PAGO_DUPLICADO, pedido_id=f["pedido_id"],
+                                   tienda_id=f["tienda_id"], cobro_id=cobro_id,
+                                   datos={"monto_centavos": f["monto_centavos"]})
                     return
                 con.execute("UPDATE pedidos SET estado='PAGADO', actualizado_en=? WHERE id=?",
                             (ahora, f["pedido_id"]))
@@ -689,6 +698,20 @@ class CobrosFalsos:
                                tienda_id=f["tienda_id"], cobro_id=cobro_id)
         finally:
             con.close()
+
+    def _tienda_cobrable(self, con, tienda_id: int, solicitado_por: int):
+        t = con.execute(
+            "SELECT t.*, p.es_demo, p.usa_cuenta_de_llave, p.pey_bank_account_id"
+            " FROM tiendas t JOIN proveedores p ON p.id = t.proveedor_id"
+            " JOIN usuarios u ON u.telefono = t.telefono"
+            " WHERE t.id=? AND u.telegram_user_id=?", (tienda_id, solicitado_por)).fetchone()
+        if t is None:
+            raise c.SinPermiso(str(tienda_id))
+        if t["acepto_cobros_en"] is None:
+            raise c.TiendaSinConsentimiento(str(tienda_id))
+        if not t["usa_cuenta_de_llave"] and t["pey_bank_account_id"] is None:
+            raise c.CuentaNoLista(str(tienda_id))
+        return t
 
     def _crear(self, con, tipo: str, tienda_id: int, pedido_id: Optional[int],
                monto: int, solicitado_por: int) -> c.Cobro:
@@ -723,7 +746,7 @@ def a_cobro(f) -> c.Cobro:
                    error_codigo=f["error_codigo"])
 ```
 
-`tests/compartido/test_contrato_cobros.py` corre las mismas pruebas contra `CobrosFalsos` y contra el servicio real con un Pey falso. Eso impide que el doble y el real se separen.
+`tests/compartido/test_contrato_cobros.py` corre las mismas pruebas contra `CobrosFalsos` y contra el servicio real con un Pey falso. Cubren quién puede cobrar, consentimiento, verificación, cuenta receptora, aviso repetido y pago duplicado. Eso impide que el doble y el real se separen.
 
 ---
 
@@ -769,7 +792,7 @@ Primera hoja, primera fila con exactamente: `pedido`, `tienda`, `telefono`, `art
 
 **La columna `pedido` (el folio del proveedor) es nueva respecto al README.** Sin ella no se sabe qué filas forman un pedido, ni se detecta que subieron dos veces el mismo archivo.
 
-Reglas: todo o nada, con la lista de errores por fila. Cantidad entera positiva. Precio con máximo dos decimales, leído con `Decimal(str(valor))`. Teléfono de 10 dígitos, aunque Excel lo entregue como número. Mismo folio implica misma tienda y teléfono. Un folio repetido para ese proveedor rechaza el archivo. Máximo 1 MB y 500 filas. Fórmulas sin valor guardado son error.
+Reglas: todo o nada, con la lista de errores por fila. Cantidad entera positiva. Precio con máximo dos decimales, leído con `Decimal(str(valor))`. Teléfono de 10 dígitos, aunque Excel lo entregue como número. Mismo folio implica misma tienda y teléfono. Un folio que ese proveedor ya tiene en un pedido sin cancelar rechaza el archivo. Máximo 1 MB y 500 filas. Fórmulas sin valor guardado son error.
 
 ---
 
@@ -853,7 +876,7 @@ Siempre se muestra "Entendí esto" con el desglose antes de confirmar. El texto 
 | `PEY_API_KEY` | Llave Bearer |
 | `PEY_WEBHOOK_SECRET` | Secreto de firma |
 | `COBROS_ACTIVOS` | `0` por omisión |
-| `MONTO_MAXIMO_CENTAVOS` | `100` por omisión |
+| `MONTO_MAXIMO_CENTAVOS` | `100` por omisión. Nunca mayor que el tope de CoDi por operación: cerca de $12,500, cambia cada año; confirmar la cifra con el banco |
 | `TELEGRAM_BOT_TOKEN` | Vacío: la app arranca sin bot |
 | `TELEGRAM_BOT_USUARIO` | Para armar los enlaces |
 | `URL_PUBLICA` | Para la página y los enlaces |
