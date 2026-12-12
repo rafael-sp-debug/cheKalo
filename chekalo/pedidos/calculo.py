@@ -8,6 +8,14 @@ def importe(cantidad: int, precio_centavos: int, faltante: int = 0, danada: int 
     return (cantidad - faltante - danada) * precio_centavos
 
 
+def total_centavos(lineas) -> int:
+    """Total cobrable. Cada línea es (cantidad, precio_centavos[, faltante, danada]),
+    el orden de `SELECT cantidad, precio_centavos, faltante, danada FROM pedido_lineas`."""
+    return sum(importe(*linea) for linea in lineas)
+
+
 def pesos(centavos: int) -> str:
     """273000 -> "$2,730.00". Para mostrar; nunca se calcula con esto."""
+    if type(centavos) is not int or centavos < 0:
+        raise ValueError(f"centavos inválidos: {centavos!r}")
     return f"${centavos // 100:,}.{centavos % 100:02d}"

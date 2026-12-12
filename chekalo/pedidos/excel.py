@@ -30,7 +30,7 @@ class PedidoExcel:
     folio: str
     tienda: str
     telefono: str
-    lineas: list[LineaExcel]
+    lineas: tuple[LineaExcel, ...]
 
 
 class ExcelInvalido(Exception):
@@ -41,7 +41,7 @@ class ExcelInvalido(Exception):
         self.errores = errores
 
 
-def leer(contenido: bytes) -> list[PedidoExcel]:
+def leer_pedidos(contenido: bytes) -> list[PedidoExcel]:
     if len(contenido) > MAX_BYTES:
         raise ExcelInvalido(["El archivo pesa más de 1 MB."])
     try:
@@ -56,9 +56,11 @@ def leer(contenido: bytes) -> list[PedidoExcel]:
     if len(filas) > MAX_FILAS:
         raise ExcelInvalido([f"El archivo tiene más de {MAX_FILAS} filas."])
 
-    pedidos: dict[str, PedidoExcel] = {}
+    pedidos: dict[str, tuple[str, str, list[LineaExcel]]] = {}
     errores: list[str] = []
-    for numero, fila in filas:
+    for numero, fila, sobra in filas:
+        if sobra:
+            errores.append(f"Fila {numero}: hay datos fuera de las columnas esperadas.")
         valores = {}
         for columna, leer_valor, valor in zip(COLUMNAS, _LECTORES, fila):
             try:
@@ -68,17 +70,18 @@ def leer(contenido: bytes) -> list[PedidoExcel]:
         if len(valores) < len(COLUMNAS):
             continue
         folio, tienda, telefono, articulo, cantidad, precio = valores.values()
-        pedido = pedidos.setdefault(folio, PedidoExcel(folio, tienda, telefono, []))
-        if (pedido.tienda, pedido.telefono) != (tienda, telefono):
+        tienda_del_folio, telefono_del_folio, lineas = pedidos.setdefault(folio, (tienda, telefono, []))
+        if (tienda_del_folio, telefono_del_folio) != (tienda, telefono):
             errores.append(f"Fila {numero}: el pedido {folio} ya tiene otra tienda o teléfono.")
-        pedido.lineas.append(LineaExcel(articulo, cantidad, precio))
+        lineas.append(LineaExcel(articulo, cantidad, precio))
     if errores:
         raise ExcelInvalido(errores)
-    return list(pedidos.values())
+    return [PedidoExcel(folio, tienda, telefono, tuple(lineas))
+            for folio, (tienda, telefono, lineas) in pedidos.items()]
 
 
-def _abrir(contenido: bytes) -> tuple[tuple[str, ...], list[tuple[int, tuple]]]:
-    """Encabezado y filas con datos, cada una con su número en Excel."""
+def _abrir(contenido: bytes) -> tuple[tuple[str, ...], list[tuple[int, tuple, bool]]]:
+    """Encabezado y filas con datos: número en Excel, las 6 columnas y si hay algo más a la derecha."""
     with zipfile.ZipFile(io.BytesIO(contenido)) as comprimido:
         if sum(parte.file_size for parte in comprimido.infolist()) > MAX_BYTES_DESCOMPRIMIDO:
             raise ValueError("descomprimido pesa demasiado")
@@ -95,10 +98,14 @@ def _abrir(contenido: bytes) -> tuple[tuple[str, ...], list[tuple[int, tuple]]]:
     while encabezado and not encabezado[-1]:
         encabezado.pop()
     # Se decide con las fórmulas: una sin valor guardado es un error, no una fila vacía.
-    con_datos = ((numero, (fila + (None,) * len(COLUMNAS))[:len(COLUMNAS)])
+    con_datos = ((numero, (fila + (None,) * len(COLUMNAS))[:len(COLUMNAS)], _tiene_datos(cruda[len(COLUMNAS):]))
                  for numero, (fila, cruda) in enumerate(zip(valores, formulas), start=2)
-                 if any(str(v).strip() for v in cruda if v is not None))
+                 if _tiene_datos(cruda))
     return tuple(encabezado), list(islice(con_datos, MAX_FILAS + 1))
+
+
+def _tiene_datos(celdas: tuple) -> bool:
+    return any(str(v).strip() for v in celdas if v is not None)
 
 
 def _texto(valor: object) -> str:
