@@ -1,0 +1,493 @@
+"""Manejadores delgados: leen, llaman a pedidos/ o a ServicioCobros y responden.
+
+Permisos y reglas viven en pedidos/. El paso de la conversación vive en `usuarios`, no en memoria.
+"""
+from __future__ import annotations
+
+import functools
+import logging
+from html import escape
+
+from telegram import ReplyKeyboardRemove, Update
+from telegram.constants import ParseMode
+from telegram.error import BadRequest
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
+
+from chekalo import contrato as c
+from chekalo.bot import teclados, textos
+from chekalo.pedidos import accesos, servicio
+from chekalo.db import conectar
+from chekalo.pedidos.calculo import pesos, total_centavos
+from chekalo.pedidos.excel import ExcelInvalido, leer_pedidos
+
+log = logging.getLogger(__name__)
+VIVOS = ("CREADO", "ENVIADO", "INCIERTO")
+MAX_ERRORES_EXCEL = 30  # un mensaje de Telegram no pasa de 4096 caracteres
+
+
+# --- Lectura -----------------------------------------------------------------------------
+
+def leer_pedido(con, pedido_id: int) -> dict:
+    """El pedido con sus líneas y su total, listo para textos y teclados. No revisa permisos."""
+    p = con.execute("SELECT p.*, t.nombre AS tienda, (SELECT COUNT(*) FROM evidencias e"
+                    " WHERE e.pedido_id = p.id) AS fotos FROM pedidos p JOIN tiendas t"
+                    " ON t.id = p.tienda_id WHERE p.id=?", (pedido_id,)).fetchone()
+    if p is None:
+        raise c.SinPermiso(f"pedido {pedido_id}")
+    lineas = [dict(l) for l in con.execute(
+        "SELECT id, articulo, cantidad, precio_centavos, faltante, danada FROM pedido_lineas"
+        " WHERE pedido_id=? ORDER BY id", (pedido_id,))]
+    total = total_centavos((l["cantidad"], l["precio_centavos"], l["faltante"], l["danada"]) for l in lineas)
+    return {**dict(p), "lineas": lineas, "total": total}
+
+
+def fotos(con, pedido_id: int) -> list[str]:
+    return [f for (f,) in con.execute("SELECT telegram_file_id FROM evidencias WHERE pedido_id=?"
+                                      " ORDER BY id LIMIT 5", (pedido_id,))]
+
+
+def vista(p: dict, como_tienda: bool = False):
+    """Texto y botones del estado actual, para quien reparte o para la tienda."""
+    if como_tienda and p["estado"] == "POR_ACEPTAR":
+        return textos.para_tienda(p), teclados.tienda(p)
+    if not como_tienda and p["estado"] == "EN_AJUSTE":
+        ajustado = p["objecion"] or any(l["faltante"] or l["danada"] for l in p["lineas"])
+        return textos.pedido(p), teclados.ajuste(p) if ajustado else teclados.inicio_entrega(p)
+    if not como_tienda and p["estado"] == "OBJETADO":
+        return textos.pedido(p), teclados.reabrir(p)
+    return f"{textos.pedido(p)}\nEstado: {textos.ESTADOS[p['estado']]}.", None
+
+
+def _contexto(con, uid: int, pedido_id: int | None, paso: str | None) -> None:
+    con.execute("UPDATE usuarios SET contexto_pedido_id=?, contexto_paso=? WHERE telegram_user_id=?",
+                (pedido_id, paso, uid))
+
+
+def _contexto_actual(con, uid: int) -> tuple[int | None, str | None]:
+    f = con.execute("SELECT contexto_pedido_id, contexto_paso FROM usuarios WHERE telegram_user_id=?",
+                    (uid,)).fetchone()
+    return f[0], f[1]
+
+
+def _proveedor(con, uid: int) -> int | None:
+    # shortcut: quien es proveedor de dos empresas usa la primera; pedir cuál si llega a pasar.
+    f = con.execute("SELECT proveedor_id FROM miembros WHERE telegram_user_id=? AND rol='PROVEEDOR'"
+                    " ORDER BY proveedor_id LIMIT 1", (uid,)).fetchone()
+    return f[0] if f else None
+
+
+# --- Respuestas ----------------------------------------------------------------------------
+
+async def enviar(update: Update, texto: str, teclado=None) -> None:
+    await update.effective_chat.send_message(texto, parse_mode=ParseMode.HTML, reply_markup=teclado)
+
+
+async def _editar(update: Update, texto: str, teclado=None) -> None:
+    """Cambia el mensaje del botón: los botones viejos desaparecen."""
+    try:
+        await update.callback_query.edit_message_text(texto, parse_mode=ParseMode.HTML,
+                                                      reply_markup=teclado)
+    except BadRequest as e:
+        if "not modified" not in str(e).lower():
+            raise
+
+
+async def _vista(update: Update, con, pedido_id: int, como_tienda: bool = False) -> None:
+    await enviar(update, *vista(leer_pedido(con, pedido_id), como_tienda))
+
+
+async def _mostrar_cobro(update: Update, cobro: c.Cobro) -> None:
+    verificacion = cobro.tipo is c.TipoCobro.VERIFICACION
+    teclado = None
+    if cobro.estado.value in ("FALLIDO", "VENCIDO"):
+        teclado = (teclados.verificar(cobro.tienda_id, "Intentar de nuevo") if verificacion
+                   else teclados.cobrar(cobro.pedido_id, "Intentar de nuevo"))
+    await enviar(update, textos.cobro(cobro.estado.value, cobro.monto_centavos, verificacion), teclado)
+
+
+async def _error(update: Update, con, uid: int, e: c.ErrorCheKalo) -> None:
+    await enviar(update, textos.error(e))
+    datos = update.callback_query.data.split(":") if update.callback_query else []
+    if isinstance(e, (servicio.VersionObsoleta, servicio.TransicionInvalida)) and len(datos) > 1 \
+            and datos[1].isdigit():
+        try:
+            servicio.exigir_acceso(con, int(datos[1]), uid)
+        except c.ErrorCheKalo:
+            return
+        await _vista(update, con, int(datos[1]), datos[0] in ("aceptar", "objetar"))
+
+
+def manejador(fn):
+    """Registra a quien escribe, abre la base y convierte los errores en texto."""
+    @functools.wraps(fn)
+    async def envoltura(update: Update, context) -> None:
+        u, chat = update.effective_user, update.effective_chat
+        if u is None or chat is None or chat.type != "private":
+            return
+        con = conectar(context.bot_data["cfg"].ruta_bd)
+        try:
+            accesos.registrar_usuario(con, u.id, chat.id, u.full_name)
+            if update.callback_query:
+                await update.callback_query.answer()
+            await fn(update, context, con, u.id)
+        except c.ErrorCheKalo as e:
+            await _error(update, con, u.id, e)
+        except Exception:
+            log.exception("fallo en %s", fn.__name__)
+            await enviar(update, textos.ALGO_FALLO)
+        finally:
+            con.close()
+    return envoltura
+
+
+# --- Comandos y mensajes ---------------------------------------------------------------------
+
+@manejador
+async def inicio(update, context, con, uid):
+    arg = context.args[0] if context.args else ""
+    if arg[:2] in ("p_", "r_"):
+        try:
+            proveedor_id, rol = accesos.usar_invitacion(con, arg[2:], uid)
+        except c.SinPermiso:
+            return await enviar(update, textos.INVITACION_INVALIDA)
+        nombre = con.execute("SELECT nombre FROM proveedores WHERE id=?", (proveedor_id,)).fetchone()[0]
+        papel = "proveedor" if rol == "PROVEEDOR" else "repartidor"
+        return await enviar(update, f"Listo. Ya eres {papel} de {escape(nombre)}.\n\n{textos.AYUDA}")
+    if arg == "tienda":
+        return await enviar(update, textos.PEDIR_CONTACTO, teclados.contacto())
+    await enviar(update, textos.AYUDA)
+
+
+@manejador
+async def ayuda(update, context, con, uid):
+    await enviar(update, textos.AYUDA)
+
+
+@manejador
+async def contacto(update, context, con, uid):
+    ct = update.message.contact
+    try:
+        accesos.vincular_telefono(con, uid, ct.user_id, ct.phone_number)
+    except c.SinPermiso:
+        return await enviar(update, textos.CONTACTO_AJENO, teclados.contacto())
+    except ValueError:
+        return await enviar(update, textos.NUMERO_NO_MEXICANO)
+    await enviar(update, textos.NUMERO_GUARDADO, ReplyKeyboardRemove())
+    await _mostrar_pedidos(update, context, con, uid)
+
+
+@manejador
+async def pedidos(update, context, con, uid):
+    await _mostrar_pedidos(update, context, con, uid)
+
+
+async def _mostrar_pedidos(update, context, con, uid) -> None:
+    tiendas = con.execute(
+        "SELECT t.*, p.nombre AS proveedor, p.es_demo FROM tiendas t JOIN proveedores p"
+        " ON p.id = t.proveedor_id JOIN usuarios u ON u.telefono = t.telefono"
+        " WHERE u.telegram_user_id=? ORDER BY t.id", (uid,)).fetchall()
+    if not tiendas:
+        telefono = con.execute("SELECT telefono FROM usuarios WHERE telegram_user_id=?", (uid,)).fetchone()[0]
+        if telefono is None:
+            return await enviar(update, textos.PEDIR_CONTACTO, teclados.contacto())
+        return await enviar(update, textos.SIN_PEDIDOS_TIENDA)
+    cobros, mostrados = context.bot_data["cobros"], 0
+    for t in tiendas:
+        if t["acepto_cobros_en"] is None:
+            mostrados += 1
+            await enviar(update, f"{escape(t['proveedor'])} quiere cobrarte por aquí lo que te entregue.",
+                         teclados.consentir(t["id"], t["proveedor"]))
+        elif t["verificada_en"] is None and not t["es_demo"]:
+            mostrados += 1
+            await enviar(update, textos.VERIFICAR, teclados.verificar(t["id"]))
+        # shortcut: muestra hasta 20 pedidos por tienda; paginar si una tienda junta más.
+        for (pid,) in con.execute("SELECT id FROM pedidos WHERE tienda_id=? AND estado IN"
+                                  " ('POR_ACEPTAR', 'ACEPTADO') ORDER BY id LIMIT 20", (t["id"],)).fetchall():
+            mostrados += 1
+            p = leer_pedido(con, pid)
+            if p["estado"] == "POR_ACEPTAR":
+                for file_id in fotos(con, pid):
+                    await update.effective_chat.send_photo(file_id)
+                await enviar(update, textos.para_tienda(p), teclados.tienda(p))
+                continue
+            ultimo = cobros.ultimo_cobro(pid)
+            if ultimo is not None and ultimo.estado.value in VIVOS:
+                await enviar(update, f"{textos.pedido(p)}\n\n{textos.cobro(ultimo.estado.value, ultimo.monto_centavos)}")
+            else:
+                await enviar(update, textos.pedido(p), teclados.cobrar(pid))
+    if not mostrados:
+        await enviar(update, textos.SIN_PEDIDOS_TIENDA)
+
+
+@manejador
+async def entregas(update, context, con, uid):
+    # Misma regla que servicio._exigir_repartidor, para listar solo lo que esta persona puede abrir.
+    filas = con.execute(
+        "SELECT p.id, p.folio, p.estado, t.nombre AS tienda FROM pedidos p JOIN tiendas t"
+        " ON t.id = p.tienda_id WHERE p.estado IN ('PENDIENTE', 'EN_AJUSTE', 'OBJETADO')"
+        " AND (p.repartidor_id=? OR (p.repartidor_id IS NULL AND EXISTS (SELECT 1 FROM miembros m"
+        " WHERE m.proveedor_id = p.proveedor_id AND m.telegram_user_id=?))) ORDER BY p.id LIMIT 30",
+        (uid, uid)).fetchall()
+    if not filas:
+        return await enviar(update, textos.SIN_ENTREGAS)
+    await enviar(update, "Tus entregas:", teclados.entregas([dict(f) for f in filas]))
+
+
+@manejador
+async def invitar(update, context, con, uid):
+    proveedor_id = _proveedor(con, uid)
+    if proveedor_id is None:
+        return await enviar(update, textos.SOLO_PROVEEDORES)
+    token = accesos.crear_invitacion(con, proveedor_id, "REPARTIDOR")
+    await enviar(update, "Manda este enlace a tu repartidor. Sirve una vez y dura 48 horas:\n"
+                         f"{_enlace(context, 'r_' + token)}")
+
+
+@manejador
+async def cancelar(update, context, con, uid):
+    proveedor_id = _proveedor(con, uid)
+    if proveedor_id is None:
+        return await enviar(update, textos.SOLO_PROVEEDORES)
+    filas = [dict(f) for f in con.execute(
+        "SELECT id, folio FROM pedidos WHERE proveedor_id=? AND estado IN"
+        " ('PENDIENTE', 'EN_AJUSTE', 'POR_ACEPTAR', 'OBJETADO') ORDER BY id LIMIT 30", (proveedor_id,))]
+    if not filas:
+        return await enviar(update, "No tienes pedidos que se puedan cancelar.")
+    await enviar(update, "¿Cuál pedido cancelo?", teclados.cancelar(filas))
+
+
+@manejador
+async def documento(update, context, con, uid):
+    if _proveedor(con, uid) is None:
+        return await enviar(update, textos.SOLO_PROVEEDORES)
+    doc = update.message.document
+    if not (doc.file_name or "").lower().endswith(".xlsx"):
+        return await enviar(update, textos.SOLO_XLSX)
+    try:
+        leidos = leer_pedidos(await _descargar(context, doc.file_id))
+    except ExcelInvalido as e:
+        errores = [escape(x) for x in e.errores[:MAX_ERRORES_EXCEL]]
+        if len(e.errores) > MAX_ERRORES_EXCEL:
+            errores.append(f"…y {len(e.errores) - MAX_ERRORES_EXCEL} más.")
+        return await enviar(update, "No guardé nada. Corrige esto y vuelve a mandarlo:\n" + "\n".join(errores))
+    _contexto(con, uid, None, f"EXCEL:{doc.file_id}")
+    total = sum(total_centavos((l.cantidad, l.precio_centavos) for l in p.lineas) for p in leidos)
+    await enviar(update, f"Leí {len(leidos)} pedidos por {pesos(total)} en total. ¿Los guardo?",
+                 teclados.excel())
+
+
+@manejador
+async def boton_excel(update, context, con, uid):
+    _, paso = _contexto_actual(con, uid)
+    if update.callback_query.data == "excel:no":
+        _contexto(con, uid, None, None)
+        return await _editar(update, textos.EXCEL_DESCARTADO)
+    proveedor_id = _proveedor(con, uid)
+    if proveedor_id is None or not (paso or "").startswith("EXCEL:"):
+        raise servicio.TransicionInvalida("no hay un Excel pendiente")
+    # El paso guarda el file_id y no el archivo: sobrevive a un reinicio sin guardar bytes en la base.
+    ids = servicio.importar(con, proveedor_id, leer_pedidos(await _descargar(context, paso[6:])))
+    _contexto(con, uid, None, None)
+    sin_bot = [escape(n) for (n,) in con.execute(
+        f"SELECT DISTINCT t.nombre FROM pedidos p JOIN tiendas t ON t.id = p.tienda_id"
+        f" WHERE p.id IN ({','.join('?' * len(ids))}) AND NOT EXISTS (SELECT 1 FROM usuarios u"
+        f" WHERE u.telefono = t.telefono) ORDER BY t.nombre", ids)]
+    texto = (f"Guardé {len(ids)} pedidos.\n\nManda este enlace a tus tiendas para que vean y paguen"
+             f" sus pedidos:\n{_enlace(context, 'tienda')}")
+    if sin_bot:
+        texto += "\n\nTodavía no entran: " + ", ".join(sin_bot)
+    await _editar(update, texto)
+
+
+@manejador
+async def foto(update, context, con, uid):
+    pedido_id, paso = _contexto_actual(con, uid)
+    if pedido_id is None or paso not in ("AJUSTE", "FOTO"):
+        return await enviar(update, textos.FOTO_SIN_PEDIDO)
+    servicio.agregar_evidencia(con, pedido_id, uid, update.message.photo[-1].file_id)
+    p = leer_pedido(con, pedido_id)
+    await enviar(update, textos.pedido(p), teclados.confirmar(p))
+
+
+def interpretar(texto: str, lineas: list[dict]) -> list[servicio.Ajuste] | None:
+    """Entrada del mensaje libre del repartidor. Hoy siempre None: se muestran los botones (IA: tarea 008)."""
+    return None
+
+
+@manejador
+async def texto_libre(update, context, con, uid):
+    pedido_id, paso = _contexto_actual(con, uid)
+    mensaje = update.message.text
+    if pedido_id is not None and (paso or "").startswith("MOTIVO:"):
+        servicio.objetar(con, pedido_id, uid, int(paso[7:]), mensaje)
+        _contexto(con, uid, None, None)
+        return await enviar(update, textos.OBJECION_ENVIADA)
+    if pedido_id is not None and paso in ("AJUSTE", "FOTO"):
+        p = leer_pedido(con, pedido_id)
+        if p["estado"] == "EN_AJUSTE":
+            ajustes = interpretar(mensaje, p["lineas"])
+            if ajustes:
+                servicio.ajustar(con, pedido_id, uid, p["version"], ajustes)
+                p = leer_pedido(con, pedido_id)
+            else:
+                await enviar(update, textos.USA_LOS_BOTONES)
+            return await enviar(update, textos.pedido(p), teclados.ajuste(p))
+    await enviar(update, textos.AYUDA)
+
+
+# --- Botones -------------------------------------------------------------------------------
+
+async def _abrir(update, context, con, uid, pid):
+    if servicio.exigir_acceso(con, pid, uid)["estado"] == "PENDIENTE":
+        servicio.abrir_entrega(con, pid, uid)
+    await _vista(update, con, pid)
+
+
+async def _completa(update, context, con, uid, pid, v):
+    servicio.exigir_acceso(con, pid, uid, {"EN_AJUSTE"}, v)
+    p = leer_pedido(con, pid)
+    if any(l["faltante"] or l["danada"] for l in p["lineas"]):
+        servicio.ajustar(con, pid, uid, v, [servicio.Ajuste(l["id"], 0, 0) for l in p["lineas"]])
+        p = leer_pedido(con, pid)
+    await _editar(update, textos.pedido(p), teclados.confirmar(p))
+
+
+async def _problema(update, context, con, uid, pid, v):
+    servicio.exigir_acceso(con, pid, uid, {"EN_AJUSTE"}, v)
+    _contexto(con, uid, pid, "AJUSTE")
+    p = leer_pedido(con, pid)
+    await _editar(update, textos.pedido(p), teclados.ajuste(p))
+
+
+async def _marcar(update, con, uid, pid, v, linea_id, campo):
+    servicio.exigir_acceso(con, pid, uid, {"EN_AJUSTE"}, v)
+    linea = next((l for l in leer_pedido(con, pid)["lineas"] if l["id"] == linea_id), None)
+    if linea is None:
+        raise servicio.CapturaInvalida("ese artículo no es de este pedido")
+    if linea["faltante"] + linea["danada"] >= linea["cantidad"]:
+        return await enviar(update, textos.NO_QUEDAN)
+    linea[campo] += 1
+    servicio.ajustar(con, pid, uid, v, [servicio.Ajuste(linea_id, linea["faltante"], linea["danada"])])
+    p = leer_pedido(con, pid)
+    await _editar(update, textos.pedido(p), teclados.ajuste(p))
+
+
+async def _falta(update, context, con, uid, pid, v, linea_id):
+    await _marcar(update, con, uid, pid, v, linea_id, "faltante")
+
+
+async def _dano(update, context, con, uid, pid, v, linea_id):
+    await _marcar(update, con, uid, pid, v, linea_id, "danada")
+
+
+async def _reiniciar(update, context, con, uid, pid, v):
+    servicio.exigir_acceso(con, pid, uid, {"EN_AJUSTE"}, v)
+    servicio.ajustar(con, pid, uid, v, [servicio.Ajuste(l["id"], 0, 0) for l in leer_pedido(con, pid)["lineas"]])
+    p = leer_pedido(con, pid)
+    await _editar(update, textos.pedido(p), teclados.ajuste(p))
+
+
+async def _listo(update, context, con, uid, pid, v):
+    servicio.exigir_acceso(con, pid, uid, {"EN_AJUSTE"}, v)
+    _contexto(con, uid, pid, "FOTO")
+    await enviar(update, textos.PEDIR_FOTO, teclados.sin_foto(leer_pedido(con, pid)))
+
+
+async def _sin_foto(update, context, con, uid, pid, v):
+    servicio.exigir_acceso(con, pid, uid, {"EN_AJUSTE"}, v)
+    p = leer_pedido(con, pid)
+    await enviar(update, textos.pedido(p), teclados.confirmar(p))
+
+
+async def _confirmar(update, context, con, uid, pid, v):
+    estado = servicio.confirmar(con, pid, uid, v, context.bot_data["cfg"].monto_maximo_centavos)
+    _contexto(con, uid, None, None)
+    await _editar(update, textos.NADA_ENTREGADO if estado is c.EstadoPedido.CANCELADO
+                  else textos.DESGLOSE_ENVIADO)
+
+
+async def _aceptar(update, context, con, uid, pid, v):
+    try:
+        servicio.aceptar(con, pid, uid, v)
+    except servicio.TransicionInvalida:
+        # Segundo toque: el cobro ya se pidió y cobrar_pedido devuelve el vivo sin mandar otro.
+        if con.execute("SELECT estado FROM pedidos WHERE id=?", (pid,)).fetchone()[0] not in ("ACEPTADO", "PAGADO"):
+            raise
+    await _cobrar(update, context, con, uid, pid)
+
+
+async def _cobrar(update, context, con, uid, pid):
+    try:
+        cobro = await context.bot_data["cobros"].cobrar_pedido(pid, uid)
+    except c.TiendaSinVerificar as e:
+        tienda_id = con.execute("SELECT tienda_id FROM pedidos WHERE id=?", (pid,)).fetchone()[0]
+        return await enviar(update, textos.error(e), teclados.verificar(tienda_id))
+    await _mostrar_cobro(update, cobro)
+
+
+async def _objetar(update, context, con, uid, pid, v):
+    servicio.exigir_acceso(con, pid, uid, {"POR_ACEPTAR"}, v)
+    _contexto(con, uid, pid, f"MOTIVO:{v}")
+    await enviar(update, textos.PEDIR_MOTIVO)
+
+
+async def _reabrir(update, context, con, uid, pid):
+    servicio.reabrir(con, pid, uid)
+    _contexto(con, uid, pid, "AJUSTE")
+    await _vista(update, con, pid)
+
+
+async def _consentir(update, context, con, uid, tienda_id):
+    accesos.aceptar_cobros(con, tienda_id, uid)
+    t = con.execute("SELECT t.verificada_en, p.es_demo FROM tiendas t JOIN proveedores p"
+                    " ON p.id = t.proveedor_id WHERE t.id=?", (tienda_id,)).fetchone()
+    pendiente = t["verificada_en"] is None and not t["es_demo"]
+    await _editar(update, textos.CONSENTIMIENTO_GUARDADO + (f"\n\n{textos.VERIFICAR}" if pendiente else ""),
+                  teclados.verificar(tienda_id) if pendiente else None)
+
+
+async def _verificar(update, context, con, uid, tienda_id):
+    await _mostrar_cobro(update, await context.bot_data["cobros"].verificar_tienda(tienda_id, uid))
+
+
+async def _cancelar(update, context, con, uid, pid):
+    servicio.cancelar(con, pid, uid)
+    await _editar(update, textos.CANCELADO)
+
+
+ACCIONES = {
+    "abrir": _abrir, "completa": _completa, "problema": _problema, "falta": _falta, "dano": _dano,
+    "reiniciar": _reiniciar, "listo": _listo, "sinfoto": _sin_foto, "confirmar": _confirmar,
+    "aceptar": _aceptar, "cobrar": _cobrar, "objetar": _objetar, "reabrir": _reabrir,
+    "consentir": _consentir, "verificar": _verificar, "cancelar": _cancelar,
+}
+
+
+@manejador
+async def boton(update, context, con, uid):
+    accion, *numeros = update.callback_query.data.split(":")
+    if accion not in ACCIONES or not all(n.isdigit() for n in numeros):
+        return
+    await ACCIONES[accion](update, context, con, uid, *map(int, numeros))
+
+
+async def _descargar(context, file_id: str) -> bytes:
+    return bytes(await (await context.bot.get_file(file_id)).download_as_bytearray())
+
+
+def _enlace(context, inicio: str) -> str:
+    return f"https://t.me/{context.bot_data['cfg'].telegram_bot_usuario}?start={inicio}"
+
+
+def registrar(app: Application) -> None:
+    for nombre, fn in (("start", inicio), ("ayuda", ayuda), ("pedidos", pedidos),
+                       ("entregas", entregas), ("invitar", invitar), ("cancelar", cancelar)):
+        app.add_handler(CommandHandler(nombre, fn))
+    app.add_handler(MessageHandler(filters.CONTACT, contacto))
+    app.add_handler(MessageHandler(filters.PHOTO, foto))
+    app.add_handler(MessageHandler(filters.Document.ALL, documento))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, texto_libre))
+    # Los que cobran no bloquean: un cobro puede tardar 30 s y el bot sigue atendiendo a los demás.
+    app.add_handler(CallbackQueryHandler(boton, pattern=r"^(aceptar|cobrar|verificar):", block=False))
+    app.add_handler(CallbackQueryHandler(boton_excel, pattern=r"^excel:"))
+    app.add_handler(CallbackQueryHandler(boton))
