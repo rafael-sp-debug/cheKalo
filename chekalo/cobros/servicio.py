@@ -31,6 +31,7 @@ TIMEOUT_HTTP_SEGUNDOS = 30
 DEMO_MONTO_MAXIMO_CENTAVOS = 100
 DEMO_COBROS_POR_PERSONA = 3
 DEMO_COBROS_TOTALES = 100
+DEMO_INTENTOS_POR_PERSONA = 10
 INTENTOS_POR_PEDIDO = 5
 VERIFICACIONES_POR_TIENDA = 3
 # Misma regla que valida `PeyCliente.enviar_push`; aquí se comprueba antes de insertar el cobro.
@@ -277,10 +278,16 @@ class ServicioCobros:
                 raise c.MontoNoPermitido(f"{monto} centavos pasa el maximo de la demo")
             base = ("SELECT COUNT(*), MIN(k.creado_en) FROM cobros k JOIN tiendas t ON t.id=k.tienda_id"
                     " JOIN proveedores p ON p.id=t.proveedor_id WHERE p.es_demo=1 AND k.creado_en>?")
-            n, primero = con.execute(base + " AND k.solicitado_por=?", (desde, solicitado_por)).fetchone()
+            # FALLIDO es rechazo de Pey: nunca llegó al teléfono, no cuenta para los avisos.
+            sin_fallidos = base + " AND k.estado<>'FALLIDO'"
+            n, primero = con.execute(sin_fallidos + " AND k.solicitado_por=?", (desde, solicitado_por)).fetchone()
             if n >= DEMO_COBROS_POR_PERSONA:
                 raise _limite("cobros demo por persona", primero, ahora)
-            n, primero = con.execute(base, (desde,)).fetchone()
+            # Tope aparte que sí cuenta los FALLIDO, para no martillar la API de Pey.
+            n, primero = con.execute(base + " AND k.solicitado_por=?", (desde, solicitado_por)).fetchone()
+            if n >= DEMO_INTENTOS_POR_PERSONA:
+                raise _limite("intentos demo por persona", primero, ahora)
+            n, primero = con.execute(sin_fallidos, (desde,)).fetchone()
             if n >= DEMO_COBROS_TOTALES:
                 raise _limite("cobros demo en total", primero, ahora)
         elif tipo == "PEDIDO":

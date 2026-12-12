@@ -809,8 +809,9 @@ Límites, aplicados en `cobros/servicio.py` y no en el bot:
 | Límite | Valor |
 |---|---|
 | Monto por cobro en demo | 100 centavos |
-| Cobros por persona en 24 h (demo) | 3 |
-| Cobros demo en total en 24 h | 100 |
+| Cobros por persona en 24 h (demo), sin contar los que Pey rechazó (`FALLIDO`) | 3 |
+| Intentos demo por persona en 24 h, contando `FALLIDO` | 10 |
+| Cobros demo en total en 24 h, sin contar `FALLIDO` | 100 |
 | Intentos por pedido real en 24 h | 5 |
 | Monto máximo global | `MONTO_MAXIMO_CENTAVOS`, por omisión 100 |
 | Interruptor general | `COBROS_ACTIVOS`, por omisión 0 |
