@@ -214,6 +214,25 @@ def test_rutas_del_cliente_devuelven_index_sin_salir_de_dist(tmp_path):
         assert cliente.head("/api/no-existe").status_code == 404
 
 
+def test_index_se_revalida_y_los_assets_se_guardan(tmp_path):
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<p>pagina-react</p>")
+    (dist / "assets" / "index-abc123.js").write_text("// js")
+    (dist / "favicon.svg").write_text("<svg/>")
+    with TestClient(crear_app(entorno(tmp_path), frontend_dist=dist)) as cliente:
+        for ruta in ("/", "/index.html", "/pedidos/3"):
+            r = cliente.get(ruta)
+            assert r.text == "<p>pagina-react</p>", ruta
+            assert r.headers["cache-control"] == "no-cache", ruta
+        assert cliente.head("/").headers["cache-control"] == "no-cache"
+        js = cliente.get("/assets/index-abc123.js")
+        assert js.headers["cache-control"] == "public, max-age=31536000, immutable"
+        assert "immutable" not in cliente.get("/favicon.svg").headers.get("cache-control", "")
+    with TestClient(crear_app(entorno(tmp_path), frontend_dist=tmp_path / "nada")) as cliente:
+        assert cliente.get("/").headers["cache-control"] == "no-cache"
+
+
 def test_sin_dist_las_rutas_del_cliente_son_404(tmp_path):
     with TestClient(crear_app(entorno(tmp_path), frontend_dist=tmp_path / "nada")) as cliente:
         assert cliente.get("/pedidos/3").status_code == 404
