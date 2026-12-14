@@ -152,3 +152,33 @@ async def test_del_excel_a_pagado_por_conciliador(ruta_bd, con):
     pey.pagar("TX-1")
     await conciliador.una_pasada(ruta_bd, pey, lambda: AHORA + 10)
     verificar_resultado(con, pey, pedido_id)
+
+
+async def test_demo_con_el_servicio_real_cobra_16_centavos_sin_verificacion(ruta_bd, con):
+    """La demo usa el ServicioCobros real: sin el cobro de $0.01 y con el límite de la demo."""
+    from chekalo.pedidos.demo import crear_pedido_demo
+    jurado, telefono = 50, "5598765432"
+    registrar_usuario(con, jurado, jurado, "Jurado")
+    vincular_telefono(con, jurado, jurado, telefono)
+    pedido_id = crear_pedido_demo(con, jurado, reloj=lambda: AHORA)
+    v = pedidos.abrir_entrega(con, pedido_id, jurado)
+    lineas = dict(con.execute("SELECT articulo, id FROM pedido_lineas WHERE pedido_id=?", (pedido_id,)).fetchall())
+    refresco = next(i for a, i in lineas.items() if a.lower().startswith("refresco"))
+    galleta = next(i for a, i in lineas.items() if a.lower().startswith("galleta"))
+    v = pedidos.ajustar(con, pedido_id, jurado, v, [pedidos.Ajuste(refresco, 2, 0), pedidos.Ajuste(galleta, 0, 1)])
+    pedidos.confirmar(con, pedido_id, jurado, v, MAXIMO)
+    v = con.execute("SELECT version FROM pedidos WHERE id=?", (pedido_id,)).fetchone()[0]
+    pedidos.aceptar(con, pedido_id, jurado, v)
+    assert con.execute("SELECT verificada_en FROM tiendas t JOIN pedidos p ON p.tienda_id=t.id WHERE p.id=?",
+                       (pedido_id,)).fetchone()[0] is None
+
+    pey = PeyFalso()
+    cobros = ServicioCobros(Config(ruta_bd=ruta_bd, cobros_activos=True), pey, reloj=lambda: AHORA)
+    cobro = await cobros.cobrar_pedido(pedido_id, jurado)
+    assert cobro.estado is EstadoCobro.ENVIADO
+    assert [p["monto_centavos"] for p in pey.posts] == [16]
+    assert pey.posts[0]["telefono"] == telefono
+    pey.pagar("TX-1")
+    await conciliador.una_pasada(ruta_bd, pey, lambda: AHORA + 10)
+    assert con.execute("SELECT estado, total_centavos FROM pedidos WHERE id=?", (pedido_id,)).fetchone()[:] == ("PAGADO", 16)
+    assert con.execute(CONSULTA_DEL_ISSUE).fetchall() == []
