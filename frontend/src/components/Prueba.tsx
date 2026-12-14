@@ -1,13 +1,21 @@
 import type { Config } from "../lib/api";
 import type { Remoto } from "../lib/useRemoto";
+import { DemoTelefono } from "./DemoTelefono";
 import { Revelar } from "./Revelar";
 
 export function Prueba({ config, recargar }: { config: Remoto<Config>; recargar: () => void }) {
   return (
     <Revelar as="section" id="pruebalo" className="seccion" aria-labelledby="t-prueba">
       <h2 id="t-prueba">Pruébalo tú</h2>
+      <p className="intro">
+        Toca los botones del teléfono: haces de repartidor y de tienda, y ves cómo baja el cobro a lo que llegó.
+        Es una simulación; para un cobro real de centavos, usa el bot en Telegram.
+      </p>
       <div className="prueba">
-        <div className="prueba-accion">
+        <DemoTelefono />
+        <div className="prueba-real">
+          <h3>Con cobro real, en Telegram</h3>
+          <div className="prueba-accion">
           {config.estado === "cargando" && <p>Revisando si la demo está activa…</p>}
           {config.estado === "error" && (
             <>
@@ -28,9 +36,8 @@ export function Prueba({ config, recargar }: { config: Remoto<Config>; recargar:
           {config.estado === "listo" && !config.datos.botUsuario && (
             <p className="pronto">La demo en Telegram se activa pronto.</p>
           )}
-        </div>
-        <div>
-          <h3>Qué necesitas</h3>
+          </div>
+          <h4>Qué necesitas</h4>
           <ul className="requisitos">
             <li>Telegram en tu teléfono.</li>
             <li>Un banco con CoDi activo en el mismo número que usas en Telegram.</li>

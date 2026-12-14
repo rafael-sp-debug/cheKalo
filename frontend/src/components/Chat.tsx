@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { dinero } from "../lib/dinero";
 import { curva, distancia, duracion, escalonado } from "../lib/movimiento";
 import { totalEntregado, totalPedido, type Ejemplo } from "../lib/ejemplo";
+import { CabeceraChat, Telefono } from "./Telefono";
 
 interface Mensaje {
   de: "bot" | "repartidor";
@@ -74,18 +75,20 @@ export function Chat({ etapa, ejemplo }: { etapa: 1 | 2; ejemplo: Ejemplo }) {
   const primeraNueva = visibles.findIndex((v) => v.etapa === etapa);
   return (
     <figure className="chat">
-      <figcaption className="chat-titulo">Chat de la entrega <span>(maqueta)</span></figcaption>
-      <ul className="chat-lista">
-        <AnimatePresence>
-          {visibles.map((msg, i) => (
-            <Burbuja key={msg.etapa + msg.de + i} orden={Math.max(0, i - primeraNueva)} className={`burbuja ${msg.de}`}>
-              <span className="quien">{msg.de === "bot" ? "Bot de cheKalo" : "Repartidor"}</span>
-              {msg.lineas.map((l) => <span key={l} className="linea">{l}</span>)}
-              {msg.opciones && <span className="opciones">{msg.opciones}</span>}
-            </Burbuja>
-          ))}
-        </AnimatePresence>
-      </ul>
+      <figcaption className="sr-only">Chat de la entrega (maqueta)</figcaption>
+      <Telefono etiqueta="Maqueta del chat con el bot" cabecera={<CabeceraChat nombre="Bot de cheKalo" detalle="bot · maqueta" />}>
+        <ul className="chat-lista">
+          <AnimatePresence>
+            {visibles.map((msg, i) => (
+              <Burbuja key={msg.etapa + msg.de + i} orden={Math.max(0, i - primeraNueva)} className={`burbuja ${msg.de}`}>
+                <span className="quien">{msg.de === "bot" ? "Bot de cheKalo" : "Repartidor"}</span>
+                {msg.lineas.map((l) => <span key={l} className="linea">{l}</span>)}
+                {msg.opciones && <span className="opciones">{msg.opciones}</span>}
+              </Burbuja>
+            ))}
+          </AnimatePresence>
+        </ul>
+      </Telefono>
       {etapa === 2 && (
         <p className="nota-chat">
           La IA solo interpreta el mensaje. El total lo calcula el código y lo confirma una persona.

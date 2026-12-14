@@ -196,7 +196,7 @@ main > section { padding-inline: var(--gut); }
 
 /* Chat */
 .chat, .evidencia, .celular-caja { margin: 0; }
-.chat { background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--r-md); padding: var(--e-4); }
+.chat { min-width: 0; }
 .chat-titulo { font-weight: 700; margin-bottom: var(--e-3); font-size: .9375rem; }
 .chat-titulo span { font-weight: 400; color: var(--tenue); }
 .chat-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--e-2); }
@@ -253,18 +253,94 @@ tbody th { font-weight: 600; }
 .total-valor { font-size: 2rem; padding: 0 var(--e-2); border-radius: var(--r-ch); transition: background-color var(--dur-rapida) var(--curva), color var(--dur-rapida) var(--curva); }
 .total-valor[data-terminado="true"] { background: var(--acento-suave); color: var(--acento); }
 
-/* Celular: radio interior = exterior - relleno */
+/* Teléfono: marco genérico. Radio interior = exterior - grosor del bisel. */
+.telefono {
+  --bisel: 10px; --r-tel: 34px;
+  width: min(100%, 19rem); margin-inline: auto; padding: var(--bisel); background: var(--noche);
+  border-radius: var(--r-tel); box-shadow: 0 2px 4px rgb(26 25 21 / .12), 0 24px 48px -12px rgb(26 25 21 / .35);
+  outline: 1px solid rgb(255 255 255 / .06); outline-offset: -2px;
+}
+.telefono-pantalla {
+  position: relative; display: flex; flex-direction: column; overflow: hidden; aspect-ratio: 9 / 18.5;
+  background: var(--fondo); border-radius: calc(var(--r-tel) - var(--bisel)); color: var(--p-tinta);
+}
+.telefono-estado {
+  flex: none; display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 18px;
+  font: 600 .75rem/1 var(--sans); background: var(--superficie);
+}
+.telefono-isla { width: 72px; height: 20px; border-radius: 10px; background: var(--noche); }
+.telefono-bateria { width: 20px; height: 10px; border: 1.5px solid currentColor; border-radius: 3px; padding: 1px; }
+.telefono-bateria i { display: block; width: 75%; height: 100%; background: currentColor; border-radius: 1px; }
+.telefono-cabecera {
+  flex: none; display: flex; align-items: center; gap: var(--e-2); padding: var(--e-2) var(--e-3);
+  background: var(--superficie); border-bottom: 1px solid var(--p-linea);
+}
+.avatar {
+  flex: none; width: 2rem; height: 2rem; border-radius: 50%; display: grid; place-items: center;
+  background: var(--verde); color: var(--claro); font: 700 .75rem/1 var(--sans);
+}
+.cabecera-chat { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+.cabecera-chat strong { font-size: .875rem; }
+.cabecera-chat small { font-size: .75rem; color: var(--p-tenue); }
+.telefono-contenido { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; padding: var(--e-3); font-size: .875rem; line-height: 1.4; }
+.telefono .burbuja { box-shadow: 0 1px 1px rgb(26 25 21 / .06); }
+.telefono .burbuja.bot { background: var(--superficie); border-color: var(--superficie); border-top-left-radius: 2px; }
+.telefono .burbuja.repartidor { border-top-right-radius: 2px; }
+
+/* Celular del banco: el mismo marco con contenido de banco */
 .celular-caja { display: flex; flex-direction: column; align-items: center; }
-.celular { width: min(100%, 17rem); background: var(--tinta); border-radius: var(--r-lg); padding: 14px 10px 10px; box-shadow: var(--sombra); }
-.celular-barra { color: var(--superficie); text-align: center; font-size: .8125rem; padding-bottom: 8px; }
-.celular-cuerpo { background: var(--superficie); border-radius: 10px; padding: var(--e-4); }
+.celular .telefono-pantalla { aspect-ratio: auto; min-height: 24rem; }
+.celular .telefono-contenido { justify-content: center; }
+.celular-barra { font-size: .875rem; }
+.celular-barra span { font-weight: 400; color: var(--p-tenue); }
+.celular-cuerpo { background: var(--superficie); border-radius: var(--r-md); padding: var(--e-4); }
 .celular-aviso { font-weight: 700; margin-bottom: var(--e-1); }
 .celular-monto { font-size: 2.2rem; font-weight: 700; margin: 0 0 var(--e-2); }
-.celular dl { margin: 0 0 var(--e-4); font-size: .9375rem; }
-.celular dt { color: var(--tenue); font-size: .8125rem; }
+.celular dl { margin: 0 0 var(--e-4); font-size: .875rem; }
+.celular dt { color: var(--p-tenue); font-size: .8125rem; }
 .celular dd { margin: 0 0 var(--e-2); }
-.celular-ok { color: var(--acento); font-weight: 700; margin: 0; }
+.celular-ok { color: var(--p-acento); font-weight: 700; margin: 0; }
 .celular-caja .nota-chat { max-width: 22rem; text-align: center; }
+
+/* Demo simulada dentro del teléfono */
+.demo-tel { min-width: 0; }
+.demo-tel .telefono { width: min(100%, 21rem); }
+.demo-tel .telefono-pantalla { aspect-ratio: auto; height: clamp(30rem, calc(100vh - 9rem), 40rem); }
+.demo-tel .telefono-contenido { padding: 0; overflow: hidden; }
+.demo-mensajes { flex: 1; min-height: 0; overflow-y: auto; padding: var(--e-3); scroll-behavior: smooth; }
+.demo-teclado { flex: none; padding: var(--e-2); background: var(--superficie); border-top: 1px solid var(--p-linea); }
+.demo-teclado:empty { display: none; }
+.teclas { display: grid; gap: 6px; }
+.teclas.dos { grid-template-columns: 1fr 1fr; }
+.teclas.dos .tecla:nth-last-child(-n+2) { margin-top: 2px; }
+.tecla {
+  min-height: 40px; padding: 6px 8px; font: 600 .8125rem/1.2 var(--sans); color: var(--p-acento);
+  background: var(--fondo); border: 1px solid var(--p-linea); border-radius: 10px; cursor: pointer;
+  transition: background-color var(--dur-rapida) var(--curva), transform var(--dur-rapida) var(--curva);
+}
+.tecla:hover { background: var(--acento-suave); }
+.tecla:active { transform: scale(.97); }
+.tecla.principal { background: var(--p-acento); color: var(--superficie); border-color: var(--p-acento); }
+.tecla.principal:hover { background: var(--acento-hondo); }
+.demo-teclado > .tecla { width: 100%; }
+.demo-total { margin: 0 0 6px; text-align: center; font-weight: 700; color: var(--p-acento); font-size: .9375rem; }
+.demo-total s { color: var(--p-tenue); font-weight: 400; text-decoration-color: var(--alerta); }
+.escribiendo { display: inline-flex; gap: 4px; margin: var(--e-2) 0 0; padding: 10px 12px; background: var(--superficie); border-radius: var(--r-ch); }
+.escribiendo span { width: 6px; height: 6px; border-radius: 50%; background: var(--p-tenue); animation: punto 1s var(--curva) infinite; }
+.escribiendo span:nth-child(2) { animation-delay: .15s; }
+.escribiendo span:nth-child(3) { animation-delay: .3s; }
+@keyframes punto { 0%, 60%, 100% { opacity: .3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+.aviso-banco {
+  position: absolute; left: var(--e-2); right: var(--e-2); bottom: var(--e-2); padding: var(--e-4);
+  background: var(--superficie); border: 1px solid var(--p-linea); border-radius: var(--r-md);
+  box-shadow: 0 -8px 32px rgb(26 25 21 / .25);
+}
+.aviso-banco p { margin: 0 0 var(--e-1); }
+.aviso-banco .celular-monto { margin-bottom: var(--e-1); }
+.aviso-para { font-size: .8125rem; color: var(--p-tenue); }
+.aviso-banco .teclas { margin-top: var(--e-3); grid-template-columns: 1fr 1fr; }
+.demo-tel .nota-chat { text-align: center; }
+.prueba-real h4 { font-size: 1.0625rem; margin: var(--e-6) 0 var(--e-2); }
 
 /* Diagrama */
 .diagrama { display: grid; gap: var(--e-6); margin-top: var(--e-8); }
@@ -338,16 +414,18 @@ tbody th { font-weight: 600; }
   }
   .escenario .pasos-caja { margin: 0; }
   .escenario .pasos a { min-height: 48px; }
-  .escenario .chat { padding: var(--e-3); font-size: .875rem; line-height: 1.4; }
-  .escenario .chat-titulo { margin-bottom: var(--e-2); font-size: .875rem; }
   .escenario .chat-lista { gap: var(--e-2); }
   .escenario .burbuja { padding: var(--e-1) var(--e-3); }
   .escenario .nota-chat { margin-top: var(--e-2); font-size: .8125rem; line-height: 1.4; }
-  .escenario .celular-cuerpo { padding: var(--e-3) var(--e-4); }
+  .escenario .telefono { width: auto; height: 100%; aspect-ratio: 9 / 18.5; max-width: 100%; }
+  .escenario .telefono-pantalla { height: 100%; aspect-ratio: auto; min-height: 0; }
+  .escenario .chat, .escenario .celular-caja { height: 100%; display: flex; flex-direction: column; align-items: center; }
+  .escenario .chat .telefono, .escenario .celular-caja .telefono { flex: 1; min-height: 0; }
+  .escenario .celular-cuerpo { padding: var(--e-3); }
   .escenario .celular-monto { font-size: 1.75rem; margin-bottom: var(--e-1); }
-  .escenario .celular dl { margin-bottom: var(--e-3); font-size: .875rem; line-height: 1.4; }
+  .escenario .celular dl { margin-bottom: var(--e-3); font-size: .8125rem; line-height: 1.4; }
   .escenario-vista { flex: 1; min-height: 0; position: relative; }
-  .prueba { grid-template-columns: 1fr 1.4fr; gap: var(--e-12); }
+  .prueba { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--e-16); align-items: center; }
   .diagrama { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
   .diagrama .explica { order: 2; position: sticky; top: calc(var(--alto-cab) + var(--e-4)); }
 }
