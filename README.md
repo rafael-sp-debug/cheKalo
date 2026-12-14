@@ -108,6 +108,7 @@ Para desplegar en un servidor, sigue [despliegue/README.md](despliegue/README.md
 
 - [Arquitectura](docs/arquitectura.md)
 - [Plan de trabajo](docs/plan-de-trabajo.md)
+- [Procesos del equipo](docs/procesos.md): instalar, probar, cobro de prueba y ramas
 - [Despliegue](despliegue/README.md)
 - [Página pública](frontend/README.md)
 
