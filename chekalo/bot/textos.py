@@ -53,7 +53,7 @@ ERRORES = {
     "TRANSICION_INVALIDA": "Eso ya no se puede hacer con este pedido.",
     "VERSION_OBSOLETA": YA_CAMBIO,
     "CAPTURA_INVALIDA": "Revisa los datos: {detalle}",
-    "PEY_ERROR": ALGO_FALLO,
+    "PEY_ERROR": "No pudimos comunicarnos con el sistema de cobros. Intenta de nuevo en un momento.",
     "PEY_RECHAZO": "No se pudo enviar el cobro.",
     "PEY_LIMITE": "Hay muchos cobros en este momento. Intenta en unos minutos.",
     "PEY_INCIERTO": "Estamos confirmando si el cobro salió.",
