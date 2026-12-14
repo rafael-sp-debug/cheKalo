@@ -1,0 +1,93 @@
+import { useSyncExternalStore, type ReactNode } from "react";
+import { m, useReducedMotion } from "motion/react";
+import { curva, distancia, duracion } from "../lib/movimiento";
+
+function suscribirScroll(aviso: () => void) {
+  window.addEventListener("scroll", aviso, { passive: true });
+  return () => window.removeEventListener("scroll", aviso);
+}
+const conScroll = () => window.scrollY > 4;
+
+export function Cabecera() {
+  const bajo = useSyncExternalStore(suscribirScroll, conScroll, () => false);
+  return (
+    <header className="cabecera" data-scroll={bajo}>
+      <div className="cabecera-in">
+        <p className="marca">cheKalo</p>
+        <nav aria-label="Secciones">
+          <a className="nav-extra" href="#como-funciona">Cómo funciona</a>
+          <a href="#pruebalo">Pruébalo</a>
+          <a className="nav-extra" href="#pedidos">Pedidos</a>
+        </nav>
+      </div>
+    </header>
+  );
+}
+
+// Retardos de la nota: cada paso espera a que termine el anterior.
+const T = [0.2, 0.2 + duracion.lenta, 0.2 + 2 * duracion.lenta, 0.2 + 3 * duracion.lenta] as const;
+
+function Linea({ t, className, children }: { t: number; className?: string; children: ReactNode }) {
+  const reducido = useReducedMotion();
+  return (
+    <m.p
+      className={className}
+      initial={reducido ? { opacity: 0 } : { opacity: 0, y: distancia.corta }}
+      animate={reducido ? { opacity: 1 } : { opacity: 1, y: 0 }}
+      transition={{ duration: reducido ? duracion.rapida : duracion.normal, ease: curva.suave, delay: t }}
+    >
+      {children}
+    </m.p>
+  );
+}
+
+function Tacha({ t }: { t: number }) {
+  const reducido = useReducedMotion();
+  return (
+    <m.span
+      className="tacha"
+      initial={reducido ? { opacity: 0 } : { scaleX: 0 }}
+      animate={reducido ? { opacity: 1 } : { scaleX: 1 }}
+      transition={{ duration: reducido ? duracion.rapida : duracion.normal, ease: curva.suave, delay: t }}
+    />
+  );
+}
+
+function Nota() {
+  const reducido = useReducedMotion();
+  return (
+    <m.div
+      className="nota-cab"
+      aria-hidden="true"
+      initial={reducido ? { opacity: 0 } : { opacity: 0, y: distancia.media }}
+      animate={reducido ? { opacity: 1 } : { opacity: 1, y: 0 }}
+      transition={{ duration: reducido ? duracion.rapida : duracion.normal, ease: curva.suave }}
+    >
+      <Linea t={T[0]}>
+        <span>Nota</span>
+        <span className="num tachable">10 refrescos<Tacha t={T[1]} /></span>
+      </Linea>
+      <Linea t={T[2]}><span>Llegaron</span><span className="num">8 refrescos</span></Linea>
+      <Linea t={T[3]} className="nota-sello">Se cobra: 8</Linea>
+    </m.div>
+  );
+}
+
+export function Portada() {
+  return (
+    <section className="portada" aria-labelledby="t-portada">
+      <div className="portada-texto">
+        <h1 id="t-portada">Se cobra lo que llegó</h1>
+        <p className="problema">
+          El proveedor surte y la nota no cuadra con lo que llegó: faltan piezas o algo viene dañado,
+          y la cuenta se corrige a mano. cheKalo ajusta el total a la entrega y manda el cobro por ese monto.
+        </p>
+        <div className="acciones">
+          <a className="boton primario" href="#pruebalo">Probar la demo</a>
+          <a className="boton" href="#como-funciona">Ver cómo funciona</a>
+        </div>
+      </div>
+      <Nota />
+    </section>
+  );
+}
