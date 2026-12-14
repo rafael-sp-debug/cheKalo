@@ -4,6 +4,7 @@ from dataclasses import replace
 import pytest
 
 from chekalo import contrato as c
+from chekalo.cobros import servicio as modulo_servicio
 from chekalo.cobros.pey import PeyBusquedaAgotada, PeyIncierto, PeyRechazo, PushEnviado, Transaccion
 from chekalo.cobros.servicio import ServicioCobros, monto_pagado, registrar_pago
 from chekalo.config import Config
@@ -374,6 +375,82 @@ async def test_cuarto_cobro_demo_en_24_horas_excede_el_limite(ruta_bd):
     assert len(pey.posts) == 3 and e.value.reintentar_en == 24 * 3600
 
 
+def _demo_mismo_usuario(ruta_bd, n):
+    primero, *otros = [sembrar_pedido(ruta_bd, "ACEPTADO", es_demo=True) for _ in range(n)]
+    for s in otros:
+        _mismo_usuario(ruta_bd, s, primero)
+    return primero, otros
+
+
+async def test_tres_cobros_demo_fallidos_no_bloquean_el_cuarto(ruta_bd, con):
+    pey = PeyFalso()
+    pey.fallo_envio = PeyRechazo("no", tipo="INVALID_REQUEST")
+    svc = servicio(ruta_bd, pey)
+    primero, otros = _demo_mismo_usuario(ruta_bd, 4)
+    for s in (primero, *otros[:2]):
+        assert (await svc.cobrar_pedido(s.pedido_id, primero.usuario_id)).estado == "FALLIDO"
+    pey.fallo_envio = None
+    cuarto = await svc.cobrar_pedido(otros[2].pedido_id, primero.usuario_id)
+    assert cuarto.estado == "ENVIADO"
+
+
+async def test_tres_cobros_demo_no_fallidos_mezclados_exceden_el_limite(ruta_bd, con):
+    pey = PeyFalso()
+    svc = servicio(ruta_bd, pey)
+    primero, otros = _demo_mismo_usuario(ruta_bd, 4)
+    cobros = [await svc.cobrar_pedido(s.pedido_id, primero.usuario_id) for s in (primero, *otros[:2])]
+    for cobro, estado in zip(cobros, ("VENCIDO", "PAGADO", "INCIERTO")):
+        con.execute("UPDATE cobros SET estado=?, pagado_en=? WHERE id=?",
+                    (estado, AHORA if estado == "PAGADO" else None, cobro.id))
+    with pytest.raises(c.LimiteExcedido):
+        await svc.cobrar_pedido(otros[2].pedido_id, primero.usuario_id)
+    assert len(pey.posts) == 3
+
+
+async def test_tope_total_de_la_demo_no_cuenta_fallidos(ruta_bd, monkeypatch):
+    monkeypatch.setattr(modulo_servicio, "DEMO_COBROS_TOTALES", 2)
+    pey = PeyFalso()
+    svc = servicio(ruta_bd, pey)
+    a, b, d, e = [sembrar_pedido(ruta_bd, "ACEPTADO", es_demo=True) for _ in range(4)]
+    await svc.cobrar_pedido(a.pedido_id, a.usuario_id)
+    pey.fallo_envio = PeyRechazo("no", tipo="INVALID_REQUEST")
+    assert (await svc.cobrar_pedido(b.pedido_id, b.usuario_id)).estado == "FALLIDO"
+    pey.fallo_envio = None
+    await svc.cobrar_pedido(d.pedido_id, d.usuario_id)
+    with pytest.raises(c.LimiteExcedido):
+        await svc.cobrar_pedido(e.pedido_id, e.usuario_id)
+
+
+async def test_decimo_primer_intento_demo_excede_el_limite_aunque_sean_fallidos(ruta_bd, con):
+    pey = PeyFalso()
+    svc = servicio(ruta_bd, pey)
+    s = sembrar_pedido(ruta_bd, "ACEPTADO", es_demo=True)
+    for i in range(10):
+        # Dos enviados y ocho rechazados: ninguna mezcla llega a 3 que cuenten por persona.
+        pey.fallo_envio = None if i in (3, 6) else PeyRechazo("no", tipo="INVALID_REQUEST")
+        cobro = await svc.cobrar_pedido(s.pedido_id, s.usuario_id)
+        if cobro.estado == "ENVIADO":
+            vencer(con, cobro.id)
+    with pytest.raises(c.LimiteExcedido):
+        await svc.cobrar_pedido(s.pedido_id, s.usuario_id)
+    assert len(pey.posts) == 10
+
+
+async def test_espera_del_limite_demo_se_calcula_sin_los_fallidos(ruta_bd, con):
+    pey = PeyFalso()
+    pey.fallo_envio = PeyRechazo("no", tipo="INVALID_REQUEST")
+    svc = servicio(ruta_bd, pey)
+    primero, otros = _demo_mismo_usuario(ruta_bd, 4)
+    viejo = await svc.cobrar_pedido(primero.pedido_id, primero.usuario_id)
+    con.execute("UPDATE cobros SET creado_en=? WHERE id=?", (AHORA - 3600, viejo.id))
+    pey.fallo_envio = None
+    for s in otros[:3]:
+        await svc.cobrar_pedido(s.pedido_id, primero.usuario_id)
+    with pytest.raises(c.LimiteExcedido) as e:
+        await svc.cobrar_pedido(primero.pedido_id, primero.usuario_id)
+    assert e.value.reintentar_en == 24 * 3600
+
+
 def _mismo_usuario(ruta_bd, s, dueno):
     con = conectar(ruta_bd)
     try:
@@ -410,14 +487,40 @@ async def test_monto_sobre_el_maximo_global_no_permitido(ruta_bd):
     assert not pey.posts
 
 
-async def test_sexto_intento_de_un_pedido_real_en_24_horas(ruta_bd, con):
+async def test_rechazos_de_pey_no_cuentan_para_el_limite_por_pedido(ruta_bd, con):
     s = sembrar_pedido(ruta_bd, "ACEPTADO")
     pey = PeyFalso()
     pey.fallo_envio = PeyRechazo("no", tipo="INVALID_REQUEST")
     svc = servicio(ruta_bd, pey)
     for _ in range(5):
         await svc.cobrar_pedido(s.pedido_id, s.usuario_id)
-    with pytest.raises(c.LimiteExcedido):
+    sexto = await svc.cobrar_pedido(s.pedido_id, s.usuario_id)
+    assert (sexto.intento, sexto.estado, len(pey.posts)) == (6, c.EstadoCobro.FALLIDO, 6)
+
+
+async def test_decimo_primer_rechazo_de_un_pedido_real_excede_el_tope_total(ruta_bd, con):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO")
+    pey = PeyFalso()
+    pey.fallo_envio = PeyRechazo("no", tipo="INVALID_REQUEST")
+    svc = servicio(ruta_bd, pey)
+    for _ in range(10):
+        await svc.cobrar_pedido(s.pedido_id, s.usuario_id)
+    with pytest.raises(c.LimiteExcedido, match="totales"):
+        await svc.cobrar_pedido(s.pedido_id, s.usuario_id)
+    assert len(pey.posts) == 10
+
+
+async def test_sexto_intento_incierto_de_un_pedido_real_excede_el_limite(ruta_bd, con):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO")
+    pey = PeyFalso()
+    pey.fallo_envio = PeyIncierto("sin respuesta")
+    svc = servicio(ruta_bd, pey)
+    for _ in range(5):
+        cobro = await svc.cobrar_pedido(s.pedido_id, s.usuario_id)
+        assert cobro.estado == c.EstadoCobro.INCIERTO
+        with transaccion(con):
+            vencer(con, cobro.id)
+    with pytest.raises(c.LimiteExcedido, match="intentos por pedido"):
         await svc.cobrar_pedido(s.pedido_id, s.usuario_id)
     assert len(pey.posts) == 5
 

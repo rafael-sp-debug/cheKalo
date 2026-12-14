@@ -84,7 +84,14 @@ export function leerPedidos(json: unknown): PedidoDemo[] {
 }
 
 export async function pedirJson<T>(url: string, leer: (json: unknown) => T, signal: AbortSignal): Promise<T> {
-  const respuesta = await fetch(url, { signal, headers: { Accept: "application/json" } });
+  let respuesta: Response;
+  try {
+    respuesta = await fetch(url, { signal, headers: { Accept: "application/json" } });
+  } catch (e) {
+    // fetch solo falla así cuando no hubo respuesta: sin red o servidor apagado.
+    if (signal.aborted) throw e;
+    throw new Error("sin conexión con el servidor", { cause: e });
+  }
   if (!respuesta.ok) throw new Error(`El servidor respondió ${respuesta.status}`);
   return leer(await respuesta.json());
 }

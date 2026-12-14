@@ -2,6 +2,7 @@ import { dinero } from "../lib/dinero";
 import { leerPedidos, type PedidoDemo } from "../lib/api";
 import { hace } from "../lib/tiempo";
 import { useRemoto } from "../lib/useRemoto";
+import { Escalonar, Hijo, Revelar } from "./Revelar";
 
 const ESTADOS: Record<string, string> = {
   PENDIENTE: "Esperando la entrega", EN_AJUSTE: "Ajustando faltantes",
@@ -12,7 +13,7 @@ const ESTADOS: Record<string, string> = {
 function Fila({ p, ahora }: { p: PedidoDemo; ahora: number }) {
   const cambio = p.entregadoCentavos !== null && p.entregadoCentavos !== p.pedidoCentavos;
   return (
-    <li className="pedido-fila">
+    <Hijo as="li" className="pedido-fila">
       <span className="pedido-estado">{ESTADOS[p.estado] ?? p.estado}</span>
       <span className="pedido-montos num">
         {dinero(p.pedidoCentavos)}
@@ -21,7 +22,7 @@ function Fila({ p, ahora }: { p: PedidoDemo; ahora: number }) {
       </span>
       <span className={`pedido-pago${p.pagado ? " si" : ""}`}>{p.pagado ? "✓ Pagado" : "Sin pagar"}</span>
       <time className="pedido-fecha" dateTime={new Date(p.creadoEn * 1000).toISOString()}>{hace(p.creadoEn, ahora)}</time>
-    </li>
+    </Hijo>
   );
 }
 
@@ -29,7 +30,7 @@ export function PedidosDemo() {
   const { remoto, recargar } = useRemoto("/api/publico/pedidos-demo", leerPedidos);
 
   return (
-    <section id="pedidos" className="seccion" aria-labelledby="t-pedidos">
+    <Revelar as="section" id="pedidos" className="seccion" aria-labelledby="t-pedidos">
       <h2 id="t-pedidos">Últimos pedidos de la demo</h2>
       <p className="intro">Los diez más recientes, sin nombres ni teléfonos.</p>
       <div aria-live="polite" aria-busy={remoto.estado === "cargando"}>
@@ -44,14 +45,14 @@ export function PedidosDemo() {
           <p className="estado-lista">Todavía no hay pedidos de prueba. Cuando alguien pruebe la demo, aparecerá aquí.</p>
         )}
         {remoto.estado === "listo" && remoto.datos.length > 0 && (
-          <ul className="pedidos">
+          <Escalonar as="ul" className="pedidos">
             {remoto.datos.map((p, i) => <Fila key={`${p.creadoEn}-${i}`} p={p} ahora={remoto.recibidoEn} />)}
-          </ul>
+          </Escalonar>
         )}
       </div>
       {remoto.estado === "listo" && (
         <button type="button" className="boton chico" onClick={recargar}>Actualizar lista</button>
       )}
-    </section>
+    </Revelar>
   );
 }

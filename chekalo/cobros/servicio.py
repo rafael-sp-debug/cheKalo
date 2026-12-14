@@ -31,7 +31,10 @@ TIMEOUT_HTTP_SEGUNDOS = 30
 DEMO_MONTO_MAXIMO_CENTAVOS = 100
 DEMO_COBROS_POR_PERSONA = 3
 DEMO_COBROS_TOTALES = 100
+DEMO_INTENTOS_POR_PERSONA = 10
 INTENTOS_POR_PEDIDO = 5
+# Tope aparte que sí cuenta los FALLIDO, para no martillar a Pey con rechazos.
+INTENTOS_TOTALES_POR_PEDIDO = 10
 VERIFICACIONES_POR_TIENDA = 3
 # Misma regla que valida `PeyCliente.enviar_push`; aquí se comprueba antes de insertar el cobro.
 _TELEFONO = re.compile(r"[0-9]{10}")
@@ -233,34 +236,27 @@ class ServicioCobros:
     def _crear(self, con: sqlite3.Connection, tipo: str, tienda_id: int,
                pedido_id: Optional[int], solicitado_por: int) -> tuple[sqlite3.Row, bool]:
         """Valida de nuevo, aplica límites e inserta CREADO. False: ya había uno vivo."""
-        try:
-            with transaccion(con):
-                ctx, vivo = self._validar(con, tipo, tienda_id, pedido_id, solicitado_por)
-                if vivo is not None:
-                    return vivo, False
-                self._aplicar_limites(con, tipo, pedido_id, solicitado_por, ctx)
-                proximo_id = con.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM cobros").fetchone()[0]
-                _datos_de_envio(ctx, pedido_id, proximo_id)
-                ahora = self.reloj()
-                intento = con.execute(
-                    "SELECT COUNT(*) FROM cobros WHERE tipo=? AND tienda_id=? AND pedido_id IS ?",
-                    (tipo, ctx["tienda_id"], pedido_id)).fetchone()[0] + 1
-                cobro_id = con.execute(
-                    "INSERT INTO cobros (clave, tipo, tienda_id, pedido_id, solicitado_por, intento,"
-                    " monto_centavos, num_ref, estado, vence_en, creado_en, actualizado_en)"
-                    " VALUES (?,?,?,?,?,?,?,?,'CREADO',?,?,?)",
-                    (str(uuid.uuid4()), tipo, ctx["tienda_id"], pedido_id, solicitado_por, intento,
-                     ctx["monto"], "1000000", ahora + TIMEOUT_HTTP_SEGUNDOS + EXPIRACION_SEGUNDOS,
-                     ahora, ahora)).lastrowid
-                # El id solo se conoce tras insertar; num_ref = 1000000 + id.
-                con.execute("UPDATE cobros SET num_ref=? WHERE id=?", (str(1_000_000 + cobro_id), cobro_id))
-                fila = con.execute("SELECT * FROM cobros WHERE id=?", (cobro_id,)).fetchone()
-        except sqlite3.IntegrityError:
-            # Perdimos la carrera contra el índice del cobro vivo: se devuelve el ganador.
-            vivo = self._vivo(con, tipo, tienda_id, pedido_id)
-            if vivo is None:
-                raise
-            return vivo, False
+        with transaccion(con):
+            ctx, vivo = self._validar(con, tipo, tienda_id, pedido_id, solicitado_por)
+            if vivo is not None:
+                return vivo, False
+            self._aplicar_limites(con, tipo, pedido_id, solicitado_por, ctx)
+            proximo_id = con.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM cobros").fetchone()[0]
+            _datos_de_envio(ctx, pedido_id, proximo_id)
+            ahora = self.reloj()
+            intento = con.execute(
+                "SELECT COUNT(*) FROM cobros WHERE tipo=? AND tienda_id=? AND pedido_id IS ?",
+                (tipo, ctx["tienda_id"], pedido_id)).fetchone()[0] + 1
+            cobro_id = con.execute(
+                "INSERT INTO cobros (clave, tipo, tienda_id, pedido_id, solicitado_por, intento,"
+                " monto_centavos, num_ref, estado, vence_en, creado_en, actualizado_en)"
+                " VALUES (?,?,?,?,?,?,?,?,'CREADO',?,?,?)",
+                (str(uuid.uuid4()), tipo, ctx["tienda_id"], pedido_id, solicitado_por, intento,
+                 ctx["monto"], "1000000", ahora + TIMEOUT_HTTP_SEGUNDOS + EXPIRACION_SEGUNDOS,
+                 ahora, ahora)).lastrowid
+            # El id solo se conoce tras insertar; num_ref = 1000000 + id.
+            con.execute("UPDATE cobros SET num_ref=? WHERE id=?", (str(1_000_000 + cobro_id), cobro_id))
+            fila = con.execute("SELECT * FROM cobros WHERE id=?", (cobro_id,)).fetchone()
         return fila, True
 
     def _aplicar_limites(self, con: sqlite3.Connection, tipo: str, pedido_id: Optional[int],
@@ -277,17 +273,27 @@ class ServicioCobros:
                 raise c.MontoNoPermitido(f"{monto} centavos pasa el maximo de la demo")
             base = ("SELECT COUNT(*), MIN(k.creado_en) FROM cobros k JOIN tiendas t ON t.id=k.tienda_id"
                     " JOIN proveedores p ON p.id=t.proveedor_id WHERE p.es_demo=1 AND k.creado_en>?")
-            n, primero = con.execute(base + " AND k.solicitado_por=?", (desde, solicitado_por)).fetchone()
+            # FALLIDO es rechazo de Pey: nunca llegó al teléfono, no cuenta para los avisos.
+            sin_fallidos = base + " AND k.estado<>'FALLIDO'"
+            n, primero = con.execute(sin_fallidos + " AND k.solicitado_por=?", (desde, solicitado_por)).fetchone()
             if n >= DEMO_COBROS_POR_PERSONA:
                 raise _limite("cobros demo por persona", primero, ahora)
-            n, primero = con.execute(base, (desde,)).fetchone()
+            # Tope aparte que sí cuenta los FALLIDO, para no martillar la API de Pey.
+            n, primero = con.execute(base + " AND k.solicitado_por=?", (desde, solicitado_por)).fetchone()
+            if n >= DEMO_INTENTOS_POR_PERSONA:
+                raise _limite("intentos demo por persona", primero, ahora)
+            n, primero = con.execute(sin_fallidos, (desde,)).fetchone()
             if n >= DEMO_COBROS_TOTALES:
                 raise _limite("cobros demo en total", primero, ahora)
         elif tipo == "PEDIDO":
-            n, primero = con.execute("SELECT COUNT(*), MIN(creado_en) FROM cobros"
-                                     " WHERE pedido_id=? AND creado_en>?", (pedido_id, desde)).fetchone()
+            base = "SELECT COUNT(*), MIN(creado_en) FROM cobros WHERE pedido_id=? AND creado_en>?"
+            # Un rechazo seguro de Pey no cuenta: no debe bloquear el pedido; INCIERTO sí cuenta.
+            n, primero = con.execute(base + " AND estado<>'FALLIDO'", (pedido_id, desde)).fetchone()
             if n >= INTENTOS_POR_PEDIDO:
                 raise _limite("intentos por pedido", primero, ahora)
+            n, primero = con.execute(base, (pedido_id, desde)).fetchone()
+            if n >= INTENTOS_TOTALES_POR_PEDIDO:
+                raise _limite("intentos totales por pedido", primero, ahora)
         else:
             n, primero = con.execute(
                 "SELECT COUNT(*), MIN(creado_en) FROM cobros"

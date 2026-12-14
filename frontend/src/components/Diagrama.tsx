@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Escalonar, Hijo } from "./Revelar";
 
 interface Nodo {
   nombre: string;
@@ -54,22 +55,24 @@ export function Diagrama() {
         <h4>{nodo.nombre}</h4>
         <p>{nodo.detalle}</p>
       </div>
-      <ol className="flujo" aria-label="Recorrido del cobro, nodo por nodo">
-        {NODOS.map((n, i) => (
-          <li key={n.nombre}>
-            <button
-              type="button"
-              className="nodo"
-              aria-pressed={i === elegido}
-              onClick={() => setElegido(i)}
-            >
-              <span className="nodo-n" aria-hidden="true">{i + 1}</span>
-              <span>{n.nombre}</span>
-            </button>
-            {n.flecha && <p className="flecha"><span aria-hidden="true">↓</span> {n.flecha}</p>}
-          </li>
-        ))}
-      </ol>
+      <Escalonar>
+        <ol className="flujo" aria-label="Recorrido del cobro, nodo por nodo">
+          {NODOS.map((n, i) => (
+            <Hijo as="li" key={n.nombre}>
+              <button
+                type="button"
+                className="nodo"
+                aria-pressed={i === elegido}
+                onClick={() => setElegido(i)}
+              >
+                <span className="nodo-n" aria-hidden="true">{i + 1}</span>
+                <span>{n.nombre}</span>
+              </button>
+              {n.flecha && <p className="flecha"><span aria-hidden="true">↓</span> {n.flecha}</p>}
+            </Hijo>
+          ))}
+        </ol>
+      </Escalonar>
     </div>
   );
 }

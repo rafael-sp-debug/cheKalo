@@ -1,9 +1,10 @@
 import type { Config } from "../lib/api";
 import type { Remoto } from "../lib/useRemoto";
+import { Revelar } from "./Revelar";
 
 export function Prueba({ config, recargar }: { config: Remoto<Config>; recargar: () => void }) {
   return (
-    <section id="pruebalo" className="seccion" aria-labelledby="t-prueba">
+    <Revelar as="section" id="pruebalo" className="seccion" aria-labelledby="t-prueba">
       <h2 id="t-prueba">Pruébalo tú</h2>
       <div className="prueba">
         <div className="prueba-accion">
@@ -41,6 +42,6 @@ export function Prueba({ config, recargar }: { config: Remoto<Config>; recargar:
           </ul>
         </div>
       </div>
-    </section>
+    </Revelar>
   );
 }

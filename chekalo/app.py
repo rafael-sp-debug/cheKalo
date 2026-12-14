@@ -29,9 +29,15 @@ ENTORNO_PEY = "produccion"
 _PREFIJOS_RESERVADOS = ("api/", "webhooks/")
 _RUTAS_RESERVADAS = ("api", "webhooks", "panel", "salud")
 
-# Punto de enganche del bot de Telegram (tarea 007): recibe la config y el cliente de Pey
-# compartido, y devuelve las corrutinas de fondo por nombre.
+# Recibe la config y el cliente de Pey compartido, y devuelve las corrutinas de fondo por nombre.
 FabricaTareas = Callable[[config.Config, Any], Mapping[str, Coroutine[Any, Any, None]]]
+
+
+def _tareas_bot(cfg: config.Config, pey: Any) -> Mapping[str, Coroutine[Any, Any, None]]:
+    # Import tardio: sin token no se carga python-telegram-bot.
+    from chekalo.bot import crear_bot
+    from chekalo.cobros.servicio import ServicioCobros
+    return {"bot": crear_bot(cfg, ServicioCobros(cfg, pey)).correr()}
 
 
 class _PeyApagado:
@@ -66,23 +72,31 @@ def _en_construccion() -> str:
             "<title>cheKalo</title><p>La página de cheKalo se está construyendo.</p></html>")
 
 
+# index.html se revalida siempre para que un despliegue se vea sin recargar a la fuerza;
+# los archivos de assets/ llevan hash en el nombre, así que pueden guardarse un año.
+_SIN_CACHE = {"Cache-Control": "no-cache"}
+_INMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
+
+
 def _servir_cliente(dist: Path) -> Callable[[str], Response]:
     """Archivo de dist si existe; si no, index.html para que React resuelva la ruta."""
     raiz = dist.resolve()
     index = raiz / "index.html"
+    assets = raiz / "assets"
 
     def servir(ruta: str) -> Response:
         if ruta.rstrip("/") in _RUTAS_RESERVADAS or ruta.startswith(_PREFIJOS_RESERVADOS):
             raise HTTPException(404)
         if not index.is_file():
             if ruta == "":
-                return HTMLResponse(_en_construccion())
+                return HTMLResponse(_en_construccion(), headers=_SIN_CACHE)
             raise HTTPException(404)
         # resolve() sigue enlaces simbólicos: nada que apunte fuera de dist se sirve.
         candidato = (raiz / ruta).resolve()
-        if candidato.is_relative_to(raiz) and candidato.is_file():
-            return FileResponse(candidato)
-        return FileResponse(index)
+        if candidato.is_relative_to(raiz) and candidato.is_file() and candidato != index:
+            cabeceras = _INMUTABLE if candidato.is_relative_to(assets) else None
+            return FileResponse(candidato, headers=cabeceras)
+        return FileResponse(index, headers=_SIN_CACHE)
 
     return servir
 
@@ -116,10 +130,8 @@ def crear_app(entorno: Optional[Mapping[str, str]] = None,
             app.add_api_route("/{ruta:path}", _servir_cliente(frontend_dist),
                               methods=["GET", "HEAD"], include_in_schema=False)
             lanzar("conciliador", conciliador.correr(cfg.ruta_bd, pey))
-            if cfg.telegram_bot_token and tareas_extra is None:
-                log.warning("TELEGRAM_BOT_TOKEN esta puesto pero no hay bot integrado; no arranca")
-            elif cfg.telegram_bot_token:
-                for nombre, corrutina in tareas_extra(cfg, pey).items():
+            if cfg.telegram_bot_token:
+                for nombre, corrutina in (tareas_extra or _tareas_bot)(cfg, pey).items():
                     lanzar(nombre, corrutina)
             yield
         finally:

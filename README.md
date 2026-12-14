@@ -63,12 +63,54 @@ Un bot de chat que ajusta la cuenta a lo que de verdad se entregó y manda el co
 
 **Después:** códigos por caja, facturación, crédito, inventario y rutas.
 
+## Página pública
+
+Es la página que ve el jurado: una sola página que se recorre deslizando hacia abajo. Explica el problema, cuenta el recorrido de un pedido en 6 pasos (llega, faltante, evidencia, ajuste, cobro y pagado), muestra cómo viaja el cobro entre el bot, cheKalo, Pey y el banco, enlaza a la demo en Telegram y lista los últimos pedidos de la demo sin nombres ni teléfonos.
+
+Está hecha con React, TypeScript y Vite, con animaciones de [motion](https://motion.dev) que respetan la opción de reducir movimiento del sistema. FastAPI la sirve desde `frontend/dist`, así que en el servidor no hay un segundo proceso. Detalles en [frontend/README.md](frontend/README.md).
+
+## Estructura
+
+| Carpeta | Qué hay |
+|---|---|
+| `chekalo/` | Servidor en Python: FastAPI, base de datos SQLite y arranque (`app.py`) |
+| `chekalo/cobros/` | Cliente de Pey, servicio de cobros, webhook de pagos y conciliador |
+| `chekalo/web/` | Página pública, `/salud`, `/api/publico/*` y panel interno |
+| `frontend/` | Página pública en React |
+| `despliegue/` | Caddy, systemd, respaldo y la guía para desplegar en Ubuntu |
+| `tests/` | Pruebas con `pytest` |
+| `docs/` | Arquitectura y plan de trabajo |
+
+## Correr en local
+
+Requisitos: Python 3.10 o más y Node 26.
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env          # PEY_MODO=falso: nada sale a la red
+cd frontend && npm ci && npm run build && cd ..
+uvicorn chekalo.app:app --workers 1 --port 8000
+```
+
+La página queda en http://127.0.0.1:8000 y la API en `/api/publico/config` y `/api/publico/pedidos-demo`. Para trabajar solo en la página con recarga automática, deja corriendo `uvicorn` y en otra terminal ejecuta `npm run dev` dentro de `frontend/`; Vite manda `/api` al puerto 8000. Si `uvicorn` no está corriendo, la sección de pedidos muestra un error.
+
+Pruebas:
+
+```bash
+pytest -q
+cd frontend && npm run lint && npx vitest run
+```
+
+Para desplegar en un servidor, sigue [despliegue/README.md](despliegue/README.md).
+
 ## Documentos
 
 - [Arquitectura](docs/arquitectura.md)
 - [Plan de trabajo](docs/plan-de-trabajo.md)
 - [Procesos del equipo](docs/procesos.md): instalar, probar, cobro de prueba y ramas
 - [Despliegue](despliegue/README.md)
+- [Página pública](frontend/README.md)
 
 ## Llaves y datos privados
 
