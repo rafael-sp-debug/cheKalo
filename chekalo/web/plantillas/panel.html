@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block titulo %}Panel de cheKalo{% endblock %}
+{% block cuerpo %}
+<h1>Panel</h1>
+<p class="suave">Solo lectura.</p>
+
+<h2>Tareas de fondo</h2>
+{% if tareas %}
+<ul>{% for nombre, estado in tareas.items() %}<li>{{ nombre }}: {{ estado }}</li>{% endfor %}</ul>
+{% else %}<p class="suave">No hay tareas de fondo.</p>{% endif %}
+
+<h2>En revisión manual</h2>
+{% if revision %}
+<div class="tabla"><table>
+<thead><tr><th scope="col">Fecha</th><th scope="col">Pedido</th><th scope="col">Cobro</th><th scope="col">Detalle</th></tr></thead>
+<tbody>{% for e in revision %}
+<tr><td>{{ e.creado_en | fecha }}</td><td>{{ e.pedido_id or "—" }}</td><td>{{ e.cobro_id or "—" }}</td><td>{{ e.datos }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% else %}<p class="suave">Nada en revisión.</p>{% endif %}
+
+<h2>Cobros recientes</h2>
+{% if cobros %}
+<div class="tabla"><table>
+<thead><tr><th scope="col">Id</th><th scope="col">Tipo</th><th scope="col">Estado</th><th scope="col">Monto</th><th scope="col">Intento</th><th scope="col">Teléfono</th><th scope="col">Fecha</th></tr></thead>
+<tbody>{% for c in cobros %}
+<tr><td>{{ c.id }}</td><td>{{ c.tipo }}</td><td>{{ c.estado }}</td><td>{{ c.monto_centavos | dinero }}</td><td>{{ c.intento }}</td><td>{{ c.telefono }}</td><td>{{ c.creado_en | fecha }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% else %}<p class="suave">Todavía no hay cobros.</p>{% endif %}
+
+<h2>Pedidos recientes</h2>
+{% if pedidos %}
+<div class="tabla"><table>
+<thead><tr><th scope="col">Id</th><th scope="col">Estado</th><th scope="col">Total</th><th scope="col">Fecha</th></tr></thead>
+<tbody>{% for p in pedidos %}
+<tr><td>{{ p.id }}</td><td>{{ p.estado }}</td><td>{{ p.total_centavos | dinero }}</td><td>{{ p.creado_en | fecha }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% else %}<p class="suave">Todavía no hay pedidos.</p>{% endif %}
+{% endblock %}
