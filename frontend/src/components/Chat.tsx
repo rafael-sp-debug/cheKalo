@@ -3,38 +3,32 @@ import type { ReactNode } from "react";
 import { dinero } from "../lib/dinero";
 import { curva, distancia, duracion, escalonado } from "../lib/movimiento";
 import { totalEntregado, totalPedido, type Ejemplo } from "../lib/ejemplo";
+import { CabeceraChat, Telefono } from "./Telefono";
 
 interface Mensaje {
   de: "bot" | "repartidor";
   etapa: 1 | 2;
   lineas: string[];
-  opciones?: string;
+  total?: string;
+  botones?: string[];
 }
 
+// Mensajes cortos: caben en la pantalla del teléfono sin deslizar.
 function mensajes(e: Ejemplo): Mensaje[] {
-  const [refresco, agua, galleta] = e.lineas;
+  const cambios = e.lineas.filter((l) => l.pedido !== l.entregado);
   return [
     {
       de: "bot", etapa: 1,
-      lineas: [
-        "Pedido de ejemplo para la tienda:",
-        `${refresco.pedido} refrescos, ${agua.pedido} aguas y ${galleta.pedido} galletas.`,
-        `Total del pedido: ${dinero(totalPedido(e))}`,
-      ],
-      opciones: "Opciones: Entrega completa, Hubo un problema",
+      lineas: ["Pedido de hoy", e.lineas.map((l) => `${l.pedido} ${l.nombre.toLowerCase()}`).join(" · ")],
+      total: `Total: ${dinero(totalPedido(e))}`,
+      botones: ["Entrega completa", "Hubo un problema"],
     },
     { de: "repartidor", etapa: 2, lineas: ["faltaron 2 refrescos y 1 galleta llegó rota"] },
     {
       de: "bot", etapa: 2,
-      lineas: [
-        "Esto es lo que entendí:",
-        `Refrescos: ${refresco.pedido} → ${refresco.entregado}`,
-        `Aguas: ${agua.pedido} → ${agua.entregado}`,
-        `Galletas: ${galleta.pedido} → ${galleta.entregado}`,
-        `Total a cobrar: ${dinero(totalEntregado(e))} (antes ${dinero(totalPedido(e))})`,
-        "¿Lo confirmas?",
-      ],
-      opciones: "Opciones: Confirmar total, Corregir",
+      lineas: ["Entendí:", ...cambios.map((l) => `${l.nombre} ${l.pedido} → ${l.entregado}`)],
+      total: `A cobrar: ${dinero(totalEntregado(e))}`,
+      botones: [`Confirmar ${dinero(totalEntregado(e))}`],
     },
   ];
 }
@@ -74,18 +68,25 @@ export function Chat({ etapa, ejemplo }: { etapa: 1 | 2; ejemplo: Ejemplo }) {
   const primeraNueva = visibles.findIndex((v) => v.etapa === etapa);
   return (
     <figure className="chat">
-      <figcaption className="chat-titulo">Chat de la entrega <span>(maqueta)</span></figcaption>
-      <ul className="chat-lista">
-        <AnimatePresence>
-          {visibles.map((msg, i) => (
-            <Burbuja key={msg.etapa + msg.de + i} orden={Math.max(0, i - primeraNueva)} className={`burbuja ${msg.de}`}>
-              <span className="quien">{msg.de === "bot" ? "Bot de cheKalo" : "Repartidor"}</span>
-              {msg.lineas.map((l) => <span key={l} className="linea">{l}</span>)}
-              {msg.opciones && <span className="opciones">{msg.opciones}</span>}
-            </Burbuja>
-          ))}
-        </AnimatePresence>
-      </ul>
+      <figcaption className="sr-only">Chat de la entrega (maqueta)</figcaption>
+      <Telefono etiqueta="Maqueta del chat con el bot" cabecera={<CabeceraChat nombre="Bot de cheKalo" detalle="bot · maqueta" />}>
+        <ul className="chat-lista">
+          <AnimatePresence>
+            {visibles.map((msg, i) => (
+              <Burbuja key={msg.etapa + msg.de + i} orden={Math.max(0, i - primeraNueva)} className={`burbuja ${msg.de}`}>
+                {msg.de === "repartidor" && <span className="sr-only">Repartidor: </span>}
+                {msg.lineas.map((l) => <span key={l} className="linea">{l}</span>)}
+                {msg.total && <strong className="linea linea-total num">{msg.total}</strong>}
+                {msg.botones && (
+                  <span className="chips"><span className="sr-only">Botones: </span>
+                    {msg.botones.map((t) => <span key={t} className="chip">{t}</span>)}
+                  </span>
+                )}
+              </Burbuja>
+            ))}
+          </AnimatePresence>
+        </ul>
+      </Telefono>
       {etapa === 2 && (
         <p className="nota-chat">
           La IA solo interpreta el mensaje. El total lo calcula el código y lo confirma una persona.
