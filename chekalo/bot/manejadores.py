@@ -166,8 +166,7 @@ async def inicio(update, context, con, uid):
     arg = context.args[0] if context.args else ""
     if arg == "demo":
         return await _iniciar_demo(update, con, uid)
-    if _contexto_actual(con, uid)[1] == "DEMO":
-        _contexto(con, uid, None, None)  # un contacto compartido después no debe crear un pedido demo
+    _salir_de_demo(con, uid)
     if arg[:2] in ("p_", "r_"):
         try:
             proveedor_id, rol = accesos.usar_invitacion(con, arg[2:], uid)
@@ -186,12 +185,28 @@ async def demo(update, context, con, uid):
     await _iniciar_demo(update, con, uid)
 
 
+def _salir_de_demo(con, uid: int) -> None:
+    """Un contacto compartido después de otra acción no debe crear un pedido demo."""
+    if _contexto_actual(con, uid)[1] == "DEMO":
+        _contexto(con, uid, None, None)
+
+
+def _en_demo(con, uid: int) -> bool:
+    return con.execute("SELECT 1 FROM pedidos p JOIN proveedores pr ON pr.id = p.proveedor_id"
+                       " WHERE pr.es_demo=1 AND p.repartidor_id=? LIMIT 1", (uid,)).fetchone() is not None
+
+
 async def _iniciar_demo(update, con, uid) -> None:
     """Sin contacto propio no hay pedido: se pide el botón de Telegram y, al llegar, sigue la demo."""
     if con.execute("SELECT telefono FROM usuarios WHERE telegram_user_id=?", (uid,)).fetchone()[0] is None:
         _contexto(con, uid, None, "DEMO")
-        return await enviar(update, textos.DEMO_PEDIR_CONTACTO, teclados.contacto())
-    pedido_id = pedido_demo.crear_pedido_demo(con, uid)
+        return await enviar(update, textos.rotulo("repartidor", textos.DEMO_PEDIR_CONTACTO), teclados.contacto())
+    _contexto(con, uid, None, None)  # si algo falla abajo, el paso DEMO no queda colgado
+    # Un PENDIENTE de un intento que falló al abrirse se reutiliza: no gasta otro cupo de los 10.
+    huerfano = con.execute(
+        "SELECT p.id FROM pedidos p JOIN proveedores pr ON pr.id = p.proveedor_id WHERE pr.es_demo=1"
+        " AND p.repartidor_id=? AND p.estado='PENDIENTE' ORDER BY p.id LIMIT 1", (uid,)).fetchone()
+    pedido_id = huerfano[0] if huerfano else pedido_demo.crear_pedido_demo(con, uid)
     servicio.abrir_entrega(con, pedido_id, uid)
     _contexto(con, uid, pedido_id, "AJUSTE")
     await enviar(update, textos.rotulo("repartidor", textos.DEMO_INTRO))
@@ -200,6 +215,7 @@ async def _iniciar_demo(update, con, uid) -> None:
 
 @manejador
 async def ayuda(update, context, con, uid):
+    _salir_de_demo(con, uid)
     await enviar(update, textos.AYUDA)
 
 
@@ -210,14 +226,16 @@ async def contacto(update, context, con, uid):
     try:
         accesos.vincular_telefono(con, uid, ct.user_id, ct.phone_number)
     except c.SinPermiso:
-        return await enviar(update, textos.CONTACTO_AJENO, teclados.contacto())
+        ajeno = textos.CONTACTO_AJENO
+        return await enviar(update, textos.rotulo("repartidor", ajeno) if en_demo else ajeno, teclados.contacto())
     except ValueError:
         if en_demo:
             _contexto(con, uid, None, None)
-            return await enviar(update, textos.demo_no_mexicano(context.bot_data["cfg"].url_publica),
-                                ReplyKeyboardRemove())
+            return await enviar(update, textos.rotulo(
+                "repartidor", textos.demo_no_mexicano(context.bot_data["cfg"].url_publica)), ReplyKeyboardRemove())
         return await enviar(update, textos.NUMERO_NO_MEXICANO)
-    await enviar(update, textos.NUMERO_GUARDADO, ReplyKeyboardRemove())
+    guardado = textos.NUMERO_GUARDADO
+    await enviar(update, textos.rotulo("repartidor", guardado) if en_demo else guardado, ReplyKeyboardRemove())
     if en_demo:
         return await _iniciar_demo(update, con, uid)
     await _mostrar_pedidos(update, context, con, uid)
@@ -225,6 +243,7 @@ async def contacto(update, context, con, uid):
 
 @manejador
 async def pedidos(update, context, con, uid):
+    _salir_de_demo(con, uid)
     await _mostrar_pedidos(update, context, con, uid)
 
 
@@ -240,7 +259,9 @@ async def _mostrar_pedidos(update, context, con, uid) -> None:
         return await enviar(update, textos.SIN_PEDIDOS_TIENDA)
     cobros, mostrados = context.bot_data["cobros"], 0
     for t in tiendas:
-        if t["acepto_cobros_en"] is None:
+        if t["es_demo"]:
+            pass  # aceptar el pedido ya guarda el consentimiento; no hace falta otro paso
+        elif t["acepto_cobros_en"] is None:
             mostrados += 1
             await enviar(update, f"{escape(t['proveedor'])} quiere cobrarte por aquí lo que te entregue.",
                          teclados.consentir(t["id"], t["proveedor"]))
@@ -263,11 +284,13 @@ async def _mostrar_pedidos(update, context, con, uid) -> None:
             else:
                 await enviar(update, textos.pedido(p), teclados.cobrar(pid))
     if not mostrados:
-        await enviar(update, textos.SIN_PEDIDOS_TIENDA)
+        sin = textos.SIN_PEDIDOS_TIENDA
+        await enviar(update, textos.rotulo("tienda", sin) if any(t["es_demo"] for t in tiendas) else sin)
 
 
 @manejador
 async def entregas(update, context, con, uid):
+    _salir_de_demo(con, uid)
     # Misma regla que servicio._exigir_repartidor, para listar solo lo que esta persona puede abrir.
     filas = con.execute(
         "SELECT p.id, p.folio, p.estado, t.nombre AS tienda FROM pedidos p JOIN tiendas t"
@@ -275,9 +298,12 @@ async def entregas(update, context, con, uid):
         " AND (p.repartidor_id=? OR (p.repartidor_id IS NULL AND EXISTS (SELECT 1 FROM miembros m"
         " WHERE m.proveedor_id = p.proveedor_id AND m.telegram_user_id=?))) ORDER BY p.id LIMIT 30",
         (uid, uid)).fetchall()
+    demo_activa = _en_demo(con, uid)
     if not filas:
-        return await enviar(update, textos.SIN_ENTREGAS)
-    await enviar(update, "Tus entregas:", teclados.entregas([dict(f) for f in filas]))
+        return await enviar(update, textos.rotulo("repartidor", textos.SIN_ENTREGAS) if demo_activa
+                            else textos.SIN_ENTREGAS)
+    await enviar(update, textos.rotulo("repartidor", "Tus entregas:") if demo_activa else "Tus entregas:",
+                 teclados.entregas([dict(f) for f in filas]))
 
 
 @manejador
@@ -372,7 +398,7 @@ async def texto_libre(update, context, con, uid):
             # Con un motivo inválido la persona puede reescribirlo; con cualquier otro error el paso ya no sirve.
             if not isinstance(e, servicio.CapturaInvalida):
                 _contexto(con, uid, None, None)
-            raise
+            return await enviar(update, _rotular(con, pedido_id, "tienda", textos.error(e)))
         _contexto(con, uid, None, None)
         return await enviar(update, _rotular(con, pedido_id, "tienda", textos.OBJECION_ENVIADA))
     if pedido_id is not None and paso in ("AJUSTE", "FOTO"):

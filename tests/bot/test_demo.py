@@ -44,27 +44,31 @@ def _pedidos(e):
 async def test_recorrido_completo_cobra_16_de_19_centavos(escena):
     e = escena
     await e.escribir(JURADO, "/start demo")
-    assert e.ultimo(JURADO) == textos.DEMO_PEDIR_CONTACTO and _pedidos(e) == []
+    assert textos.DEMO_PEDIR_CONTACTO in e.ultimo(JURADO) and _pedidos(e) == []
     await e.contacto(JURADO, JURADO, TEL_JURADO)
     inicio = len(e.mensajes(JURADO))
 
     assert "Como repartidor" in e.ultimo(JURADO) and "Total: $0.19" in e.ultimo(JURADO)
     assert e.sql("SELECT SUM(cantidad * precio_centavos) FROM pedido_lineas") == [(19,)]
+    await e.escribir(JURADO, "/pedidos")
+    await e.escribir(JURADO, "/entregas")
     await _entregar_8_5_3(e)
     assert e.pedido()["total_centavos"] == 16
     assert "Como tienda" in e.ultimo(JURADO) and "Total: $0.16" in e.ultimo(JURADO)
+    await e.escribir(JURADO, "/pedidos")
 
     await e.tocar(JURADO, e.boton(JURADO, "aceptar:"))
     assert "Como tienda" in e.ultimo(JURADO) and "el cobro de $0.16" in e.ultimo(JURADO)
     cobro = e.cobros.ultimo_cobro(e.pedido()["id"])
     assert cobro.monto_centavos == 16 and e.cobros.envios == 1
-    # Cada mensaje del recorrido dice en qué papel actúa la persona.
-    for m in e.mensajes(JURADO)[inicio - 2:]:
-        assert m["text"].startswith(("<b>Como repartidor</b>", "<b>Como tienda</b>")), m["text"]
-
     e.cobros.simular_pago(cobro.id)
     await e.avisos()
     assert e.pedido()["estado"] == "PAGADO"
+    # Ningún mensaje de toda la demo (incluidos /pedidos y /entregas) sale sin decir el papel.
+    assert len(e.mensajes(JURADO)) > inicio
+    for m in e.mensajes(JURADO):
+        assert m["text"].startswith(("<b>Como repartidor</b>", "<b>Como tienda</b>")), m["text"]
+    assert "2 refrescos y 1 galleta" in textos.DEMO_INTRO and "$0.16" in textos.DEMO_INTRO
 
 
 async def test_el_pedido_demo_usa_el_telefono_compartido_y_un_solo_proveedor(escena):
@@ -80,7 +84,7 @@ async def test_sin_contacto_propio_no_se_crea_pedido(escena):
     e = escena
     await e.escribir(JURADO, "/demo")
     await e.contacto(JURADO, AJENO, TEL_JURADO)
-    assert e.ultimo(JURADO) == textos.CONTACTO_AJENO
+    assert textos.CONTACTO_AJENO in e.ultimo(JURADO)
     assert _pedidos(e) == [] and e.sql("SELECT telefono FROM usuarios WHERE telegram_user_id=?", JURADO) == [(None,)]
     con = conectar(e.ruta_bd)
     try:
@@ -108,22 +112,26 @@ async def test_dos_personas_no_ven_ni_abren_el_pedido_de_la_otra(escena):
     ajeno = e.sql("SELECT id, version FROM pedidos WHERE repartidor_id=?", JURADO)[0]
     propio = e.sql("SELECT id FROM pedidos WHERE repartidor_id=?", OTRO)[0][0]
     await _entregar_8_5_3(e, JURADO)
-    estado_ajeno = e.sql("SELECT estado, version FROM pedidos WHERE id=?", ajeno[0])
-
     await e.escribir(OTRO, "/entregas")
     assert e.boton(OTRO, "abrir:") == f"abrir:{propio}"
     await e.escribir(OTRO, "/pedidos")
     folio_ajeno = e.sql("SELECT folio FROM pedidos WHERE id=?", ajeno[0])[0][0]
     assert all(folio_ajeno not in m["text"] for m in e.mensajes(OTRO))
-    # Cambiar el número del botón no sirve: ni como repartidor ni como tienda.
-    for boton in (f"abrir:{ajeno[0]}", f"completa:{ajeno[0]}:{ajeno[1]}", f"aceptar:{ajeno[0]}:{ajeno[1] + 1}",
-                  f"objetar:{ajeno[0]}:{ajeno[1] + 1}", f"cobrar:{ajeno[0]}", f"cancelar:{ajeno[0]}"):
-        await e.tocar(OTRO, boton)
-        # El cobro lo valida ServicioCobros, que puede rechazar por estado antes que por persona.
-        rechazos = {textos.ERRORES["SIN_PERMISO"]} | ({textos.ERRORES["PEDIDO_NO_COBRABLE"]} if "cobrar" in boton else set())
-        assert e.ultimo(OTRO) in rechazos, boton
-    assert e.sql("SELECT estado, version FROM pedidos WHERE id=?", ajeno[0]) == estado_ajeno
-    assert e.cobros.envios == 0
+
+    # Con la versión vigente y en cada estado, el pedido ajeno responde SIN_PERMISO y no cobra.
+    for estado in ("POR_ACEPTAR", "ACEPTADO"):
+        if estado == "ACEPTADO":
+            await e.tocar(JURADO, e.boton(JURADO, "aceptar:"))
+        pid, version = e.sql("SELECT id, version FROM pedidos WHERE id=?", ajeno[0])[0]
+        assert e.sql("SELECT estado FROM pedidos WHERE id=?", pid) == [(estado,)]
+        envios = e.cobros.envios
+        for boton in (f"abrir:{pid}", f"completa:{pid}:{version}", f"problema:{pid}:{version}",
+                      f"aceptar:{pid}:{version}", f"objetar:{pid}:{version}", f"cancelar:{pid}",
+                      *([f"cobrar:{pid}"] if estado == "ACEPTADO" else [])):  # antes, el cobro falla por estado
+            await e.tocar(OTRO, boton)
+            assert e.ultimo(OTRO) == textos.ERRORES["SIN_PERMISO"], (estado, boton)
+        assert e.sql("SELECT estado, version FROM pedidos WHERE id=?", pid) == [(estado, version)]
+        assert e.cobros.envios == envios
 
 
 async def test_al_vencer_el_cobro_se_ofrece_reintentar(escena):
@@ -158,6 +166,15 @@ async def test_numero_no_mexicano_explica_y_enlaza_la_pagina_publica(escena):
     texto = e.ultimo(JURADO)
     assert "no es de México" in texto and "https://chekalo.example" in texto
     assert _pedidos(e) == []
+
+
+async def test_numero_no_mexicano_sin_url_publica_no_deja_un_enlace_roto(escena):
+    e = escena
+    assert e.cfg.url_publica == ""
+    await e.escribir(JURADO, "/demo")
+    await e.contacto(JURADO, JURADO, "+1 415 555 0100")
+    texto = e.ultimo(JURADO)
+    assert "no es de México" in texto and "http" not in texto and "/demo" in texto
 
 
 async def test_maximo_10_pedidos_demo_por_persona_en_24_horas(escena):
@@ -234,3 +251,50 @@ async def test_aviso_de_objecion_demo_dice_que_es_del_repartidor(escena):
     assert e.ultimo(JURADO).startswith("<b>Como tienda</b>\n")
     await e.avisos()
     assert e.ultimo(JURADO).startswith("<b>Como repartidor</b>\nLa tienda objetó")
+
+
+async def test_limite_de_pedidos_demo_tambien_cuenta_por_telefono(escena):
+    e = escena
+    await _entrar(e)
+    for _ in range(9):
+        await e.escribir(JURADO, "/demo")
+    await e.escribir(OTRO, "/demo")
+    await e.contacto(OTRO, OTRO, TEL_JURADO)  # el mismo número pasa a otra cuenta
+    assert "Vuelve en" in e.ultimo(OTRO) and len(_pedidos(e)) == 10
+    # El límite alcanzado dentro de `contacto` no deja el paso DEMO colgado.
+    assert e.sql("SELECT contexto_paso FROM usuarios WHERE telegram_user_id=?", OTRO) == [(None,)]
+
+
+async def test_paso_demo_viejo_se_limpia(escena):
+    e = escena
+    paso = "SELECT contexto_paso FROM usuarios WHERE telegram_user_id=?"
+    for comando in ("/start", "/pedidos", "/entregas", "/ayuda"):
+        await e.escribir(JURADO, "/demo")
+        assert e.sql(paso, JURADO) == [("DEMO",)]
+        await e.escribir(JURADO, comando)
+        assert e.sql(paso, JURADO) == [(None,)], comando
+        await e.contacto(JURADO, JURADO, TEL_JURADO)  # ya no arranca una demo
+        assert _pedidos(e) == [], comando
+        e.sql("UPDATE usuarios SET telefono=NULL")
+
+
+async def test_un_fallo_al_abrir_no_deja_un_pendiente_que_gaste_cupo(escena, monkeypatch):
+    from chekalo.bot import manejadores
+    e = escena
+    await e.contacto(JURADO, JURADO, TEL_JURADO)
+    real = manejadores.servicio.abrir_entrega
+
+    def falla(*a, **k):
+        raise RuntimeError("fallo al abrir")
+
+    monkeypatch.setattr(manejadores.servicio, "abrir_entrega", falla)
+    await e.escribir(JURADO, "/demo")
+    assert e.ultimo(JURADO) == textos.ALGO_FALLO
+    assert e.sql("SELECT estado FROM pedidos") == [("PENDIENTE",)]
+
+    monkeypatch.setattr(manejadores.servicio, "abrir_entrega", real)
+    for _ in range(10):
+        await e.escribir(JURADO, "/demo")
+    # El PENDIENTE se reutilizó: los 10 intentos caben en el cupo.
+    assert len(_pedidos(e)) == 10
+    assert "Vuelve en" not in "".join(m["text"] for m in e.mensajes(JURADO))

@@ -40,9 +40,12 @@ def crear_pedido_demo(con, usuario_id: int, *, reloj: Callable[[], int] = _ahora
         proveedor_id = fila[0] if fila else con.execute(
             "INSERT INTO proveedores (nombre, es_demo, usa_cuenta_de_llave, creado_en) VALUES (?,1,1,?)",
             ("cheKalo demo", ahora)).lastrowid
+        # Cuenta por persona y por teléfono: pasar el número a otra cuenta no reinicia el límite.
         recientes = [f[0] for f in con.execute(
-            "SELECT creado_en FROM pedidos WHERE proveedor_id=? AND repartidor_id=? AND creado_en>?"
-            " ORDER BY creado_en DESC LIMIT ?", (proveedor_id, usuario_id, ahora - VENTANA_S, MAX_PEDIDOS_DEMO))]
+            "SELECT creado_en FROM pedidos WHERE proveedor_id=? AND creado_en>? AND (repartidor_id=?"
+            " OR tienda_id IN (SELECT id FROM tiendas WHERE proveedor_id=? AND telefono=?))"
+            " ORDER BY creado_en DESC LIMIT ?",
+            (proveedor_id, ahora - VENTANA_S, usuario_id, proveedor_id, u["telefono"], MAX_PEDIDOS_DEMO))]
         if len(recientes) >= MAX_PEDIDOS_DEMO:
             raise LimiteDemo(f"usuario {usuario_id}: {MAX_PEDIDOS_DEMO} pedidos demo en 24 h",
                              max(1, recientes[-1] + VENTANA_S - ahora))

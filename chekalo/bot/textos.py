@@ -5,6 +5,11 @@ from html import escape
 
 from chekalo.pedidos.calculo import importe, pesos
 
+def rotulo(rol: str, texto: str) -> str:
+    """En la demo una persona es repartidor y tienda; cada mensaje dice cuál es."""
+    return f"<b>Como {rol}</b>\n{texto}"
+
+
 AYUDA = ("Hola. Con este bot se cobra lo que de verdad llegó.\n"
          "• Proveedor: mándame tu Excel de pedidos. /invitar crea un enlace para tus repartidores.\n"
          "• Repartidor: /entregas muestra tus pedidos.\n"
@@ -39,7 +44,8 @@ DEMO_PEDIR_CONTACTO = ("Para la demo necesito tu número: el cobro de unos centa
                        "Toca «Compartir mi teléfono». Debe ser el mismo número de tu banco con CoDi.")
 DEMO_INTRO = ("Vas a hacer todo el recorrido tú solo. Primero, como repartidor, marca qué llegó y confirma; "
               "luego, como tienda, acepta y paga unos centavos desde la app de tu banco.\n"
-              "Si algo no llegó, toca «Hubo un problema»; si llegó todo, «Entrega completa».")
+              "Para ver cómo se cobra solo lo que llegó, toca «Hubo un problema» y marca que faltaron "
+              "2 refrescos y 1 galleta: el cobro baja de $0.19 a $0.16.")
 FOTO_SIN_PEDIDO = "No sé de qué pedido es la foto. Abre uno con /entregas."
 
 # Por `codigo`, no por clase: así el bot no importa nada de cobros.
@@ -55,7 +61,7 @@ ERRORES = {
     "MONTO_NO_PERMITIDO": "Ese monto es más alto de lo que se puede cobrar. El proveedor puede dividir el pedido.",
     "COBROS_DESACTIVADOS": "Los cobros están pausados por ahora. Intenta más tarde.",
     "PEY_NO_DISPONIBLE": "No pudimos revisar el cobro anterior, así que no mandamos otro. Intenta en unos minutos.",
-    "LIMITE_DEMO": "Ya creaste muchos pedidos de ejemplo hoy. Vuelve en {horas}.",
+    "LIMITE_DEMO": rotulo("repartidor", "Ya creaste muchos pedidos de ejemplo hoy. Vuelve en {horas}."),
     "LIMITE_EXCEDIDO": "Ya se pidieron muchos cobros. Intenta de nuevo en {horas}.",
     "TRANSICION_INVALIDA": "Eso ya no se puede hacer con este pedido.",
     "VERSION_OBSOLETA": YA_CAMBIO,
@@ -77,13 +83,8 @@ def demo_no_mexicano(url_publica: str) -> str:
     texto = ("Ese número no es de México, así que no puedes pagar la demo: el cobro CoDi solo llega "
              "a bancos mexicanos.")
     if url_publica:
-        texto += f"\nPuedes ver el recorrido en nuestra página: {escape(url_publica)}"
-    return texto
-
-
-def rotulo(rol: str, texto: str) -> str:
-    """En la demo una persona es repartidor y tienda; cada mensaje dice cuál es."""
-    return f"<b>Como {rol}</b>\n{texto}"
+        return texto + f"\nPuedes ver el recorrido en nuestra página: {escape(url_publica)}"
+    return texto + "\nCuando tengas un número mexicano con CoDi, vuelve a abrir /demo."
 
 
 ROL_REPARTIDOR = ("PENDIENTE", "EN_AJUSTE", "OBJETADO", "CANCELADO")
