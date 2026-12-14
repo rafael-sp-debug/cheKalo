@@ -79,13 +79,13 @@ def _mensajes(con, ev: c.Evento) -> list[tuple]:
     if ev.tipo is T.PEDIDO_OBJETADO:
         if p["estado"] != "OBJETADO":
             return []
-        return [(ch, f"La tienda objetó la entrega.\n\n{textos.pedido(p)}", teclados.reabrir(p), [])
-                for ch in _repartidores(con, p)]
+        texto = _rotular(p, "repartidor", f"La tienda objetó la entrega.\n\n{textos.pedido(p, rotular=False)}")
+        return [(ch, texto, teclados.reabrir(p), []) for ch in _repartidores(con, p)]
     if ev.tipo is T.COBRO_VENCIDO:
         if p["estado"] != "ACEPTADO":
             return []
-        return [(ch, f"El cobro del pedido {folio} venció sin pagarse.",
-                 teclados.cobrar(p["id"], "Enviar otro cobro"), []) for ch in tienda]
+        texto = _rotular(p, "tienda", f"El cobro del pedido {folio} venció sin pagarse.")
+        return [(ch, texto, teclados.cobrar(p["id"], "Enviar otro cobro"), []) for ch in tienda]
     todos = list(dict.fromkeys(tienda + _chats(
         con, "SELECT u.chat_id FROM miembros m JOIN usuarios u USING (telegram_user_id)"
              " WHERE m.proveedor_id=?", p["proveedor_id"])))
@@ -93,13 +93,18 @@ def _mensajes(con, ev: c.Evento) -> list[tuple]:
         texto = f"Listo: el pedido {folio} quedó pagado ({pesos(p['total'])})."
         if ev.datos.get("no_aprobar_otro"):
             texto += "\nSi te llega otro cobro de este pedido, no lo apruebes."
-        return [(ch, texto, None, []) for ch in todos]
+        return [(ch, _rotular(p, "tienda", texto), None, []) for ch in todos]
     if ev.tipo is T.PAGO_DUPLICADO:
         monto = ev.datos.get("monto_centavos")
         monto = pesos(monto) if isinstance(monto, int) and monto >= 0 else "otro pago"
         texto = f"Llegó un segundo pago de {monto} por el pedido {folio}. El proveedor lo revisará contigo."
-        return [(ch, texto, None, []) for ch in todos]
+        return [(ch, _rotular(p, "tienda", texto), None, []) for ch in todos]
     return []
+
+
+def _rotular(p: dict, rol: str, texto: str) -> str:
+    """En un pedido demo la misma persona es repartidor y tienda; el aviso dice en cuál papel le llega."""
+    return textos.rotulo(rol, texto) if p["es_demo"] else texto
 
 
 def _chats(con, sql: str, valor) -> list[int]:

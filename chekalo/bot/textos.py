@@ -5,10 +5,16 @@ from html import escape
 
 from chekalo.pedidos.calculo import importe, pesos
 
+def rotulo(rol: str, texto: str) -> str:
+    """En la demo una persona es repartidor y tienda; cada mensaje dice cuál es."""
+    return f"<b>Como {rol}</b>\n{texto}"
+
+
 AYUDA = ("Hola. Con este bot se cobra lo que de verdad llegó.\n"
          "• Proveedor: mándame tu Excel de pedidos. /invitar crea un enlace para tus repartidores.\n"
          "• Repartidor: /entregas muestra tus pedidos.\n"
-         "• Tienda: /pedidos muestra lo que tienes por revisar o pagar.")
+         "• Tienda: /pedidos muestra lo que tienes por revisar o pagar.\n"
+         "• ¿Quieres probarlo? /demo crea un pedido de ejemplo y te cobra unos centavos.")
 PEDIR_CONTACTO = ("Para ver tus pedidos necesito tu número. Toca «Compartir mi teléfono».\n"
                   "Debe ser el mismo número de tu banco con CoDi.")
 CONTACTO_AJENO = "Solo puedo usar tu propio número. Tócalo con el botón «Compartir mi teléfono»."
@@ -34,6 +40,12 @@ NUMERO_GUARDADO = "Gracias, ya tengo tu número."
 VERIFICAR = ("Para cobrarte, primero verificamos tu número con un cobro de $0.01 "
              "que llega a la app de tu banco.")
 VERIFICADA = "Listo, tu número quedó verificado. Usa /pedidos para ver lo que tienes por pagar."
+DEMO_PEDIR_CONTACTO = ("Para la demo necesito tu número: el cobro de unos centavos llega solo a ti. "
+                       "Toca «Compartir mi teléfono». Debe ser el mismo número de tu banco con CoDi.")
+DEMO_INTRO = ("Vas a hacer todo el recorrido tú solo. Primero, como repartidor, marca qué llegó y confirma; "
+              "luego, como tienda, acepta y paga unos centavos desde la app de tu banco.\n"
+              "Para ver cómo se cobra solo lo que llegó, toca «Hubo un problema» y marca que faltaron "
+              "2 refrescos y 1 galleta: el cobro baja de $0.19 a $0.16.")
 FOTO_SIN_PEDIDO = "No sé de qué pedido es la foto. Abre uno con /entregas."
 
 # Por `codigo`, no por clase: así el bot no importa nada de cobros.
@@ -49,6 +61,7 @@ ERRORES = {
     "MONTO_NO_PERMITIDO": "Ese monto es más alto de lo que se puede cobrar. El proveedor puede dividir el pedido.",
     "COBROS_DESACTIVADOS": "Los cobros están pausados por ahora. Intenta más tarde.",
     "PEY_NO_DISPONIBLE": "No pudimos revisar el cobro anterior, así que no mandamos otro. Intenta en unos minutos.",
+    "LIMITE_DEMO": rotulo("repartidor", "Ya creaste muchos pedidos de ejemplo hoy. Vuelve en {horas}."),
     "LIMITE_EXCEDIDO": "Ya se pidieron muchos cobros. Intenta de nuevo en {horas}.",
     "TRANSICION_INVALIDA": "Eso ya no se puede hacer con este pedido.",
     "VERSION_OBSOLETA": YA_CAMBIO,
@@ -66,13 +79,24 @@ ESTADOS = {
 }
 
 
+def demo_no_mexicano(url_publica: str) -> str:
+    texto = ("Ese número no es de México, así que no puedes pagar la demo: el cobro CoDi solo llega "
+             "a bancos mexicanos.")
+    if url_publica:
+        return texto + f"\nPuedes ver el recorrido en nuestra página: {escape(url_publica)}"
+    return texto + "\nCuando tengas un número mexicano con CoDi, vuelve a abrir /demo."
+
+
+ROL_REPARTIDOR = ("PENDIENTE", "EN_AJUSTE", "OBJETADO", "CANCELADO")
+
+
 def error(e: Exception) -> str:
     plantilla = ERRORES.get(getattr(e, "codigo", "ERROR"), ALGO_FALLO)
     horas = max(1, round(getattr(e, "reintentar_en", 3600) / 3600))
     return plantilla.format(horas=f"{horas} h", detalle=escape(str(e)))
 
 
-def pedido(p: dict) -> str:
+def pedido(p: dict, rotular: bool = True) -> str:
     """Desglose por artículo. `p` sale de `manejadores.leer_pedido`."""
     # shortcut: más de ~40 artículos pasa el límite de 4096 caracteres de un mensaje; partirlo si pasa.
     renglones = [f"<b>Pedido {escape(p['folio'])}</b> · {escape(p['tienda'])}"]
@@ -86,12 +110,16 @@ def pedido(p: dict) -> str:
     renglones.append(f"<b>Total: {pesos(p['total'])}</b>")
     if p["objecion"]:
         renglones.append(f"La tienda objetó: «{escape(p['objecion'])}»")
-    return "\n".join(renglones)
+    texto = "\n".join(renglones)
+    if rotular and p.get("es_demo"):
+        return rotulo("repartidor" if p["estado"] in ROL_REPARTIDOR else "tienda", texto)
+    return texto
 
 
 def para_tienda(p: dict) -> str:
     foto = "" if p["fotos"] else "\nSin foto."
-    return f"El repartidor registró esta entrega:\n\n{pedido(p)}{foto}\n\nRevisa y acepta u objeta."
+    texto = f"El repartidor registró esta entrega:\n\n{pedido(p, rotular=False)}{foto}\n\nRevisa y acepta u objeta."
+    return rotulo("tienda", texto) if p.get("es_demo") else texto
 
 
 def cobro(estado: str, monto_centavos: int, verificacion: bool = False) -> str:
