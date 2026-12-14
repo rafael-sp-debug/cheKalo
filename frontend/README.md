@@ -1,6 +1,6 @@
 # Página pública de cheKalo
 
-Vite + React + TypeScript, sin librerías de UI, fuentes del sistema, sin analítica ni cookies.
+Vite + React + TypeScript, sin librerías de UI; animaciones con motion 14.14.0, fuentes del sistema, sin analítica ni cookies.
 La sirve FastAPI desde `frontend/dist` (con `index.html` como respaldo).
 
 ```bash

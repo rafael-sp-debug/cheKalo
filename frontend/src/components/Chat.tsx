@@ -1,4 +1,7 @@
+import { AnimatePresence, m, useReducedMotion, type Variants } from "motion/react";
+import type { ReactNode } from "react";
 import { dinero } from "../lib/dinero";
+import { curva, distancia, duracion, escalonado } from "../lib/movimiento";
 import { totalEntregado, totalPedido, type Ejemplo } from "../lib/ejemplo";
 
 interface Mensaje {
@@ -36,23 +39,52 @@ function mensajes(e: Ejemplo): Mensaje[] {
   ];
 }
 
+// Pausa entre burbujas para que la conversación se lea de una en una.
+const PAUSA = escalonado * 5;
+
+/** Burbuja que entra al verse; `orden` es su turno entre las que entran juntas. */
+export function Burbuja({ orden, className, children }: { orden: number; className: string; children: ReactNode }) {
+  const reducido = useReducedMotion();
+  const variantes: Variants = {
+    oculto: reducido ? { opacity: 0 } : { opacity: 0, y: distancia.corta },
+    visible: (k: number) => ({
+      opacity: 1,
+      ...(reducido ? {} : { y: 0 }),
+      transition: { duration: reducido ? duracion.rapida : duracion.normal, ease: curva.suave, delay: reducido ? 0 : k * PAUSA },
+    }),
+    salida: { opacity: 0, transition: { duration: duracion.rapida, ease: curva.salida } },
+  };
+  return (
+    <m.li
+      className={className}
+      custom={orden}
+      variants={variantes}
+      initial="oculto"
+      whileInView="visible"
+      exit="salida"
+      viewport={{ once: true, amount: 0.3 }}
+    >
+      {children}
+    </m.li>
+  );
+}
+
 export function Chat({ etapa, ejemplo }: { etapa: 1 | 2; ejemplo: Ejemplo }) {
-  const visibles = mensajes(ejemplo).filter((m) => m.etapa <= etapa);
+  const visibles = mensajes(ejemplo).filter((msg) => msg.etapa <= etapa);
+  const primeraNueva = visibles.findIndex((v) => v.etapa === etapa);
   return (
     <figure className="chat">
       <figcaption className="chat-titulo">Chat de la entrega <span>(maqueta)</span></figcaption>
       <ul className="chat-lista">
-        {visibles.map((m, i) => (
-          <li
-            key={m.etapa + m.de + i}
-            className={`burbuja ${m.de}${m.etapa === etapa ? " nueva" : ""}`}
-            style={{ "--retraso": `${(i - visibles.findIndex((v) => v.etapa === etapa)) * 700}ms` } as React.CSSProperties}
-          >
-            <span className="quien">{m.de === "bot" ? "Bot de cheKalo" : "Repartidor"}</span>
-            {m.lineas.map((l) => <span key={l} className="linea">{l}</span>)}
-            {m.opciones && <span className="opciones">{m.opciones}</span>}
-          </li>
-        ))}
+        <AnimatePresence>
+          {visibles.map((msg, i) => (
+            <Burbuja key={msg.etapa + msg.de + i} orden={Math.max(0, i - primeraNueva)} className={`burbuja ${msg.de}`}>
+              <span className="quien">{msg.de === "bot" ? "Bot de cheKalo" : "Repartidor"}</span>
+              {msg.lineas.map((l) => <span key={l} className="linea">{l}</span>)}
+              {msg.opciones && <span className="opciones">{msg.opciones}</span>}
+            </Burbuja>
+          ))}
+        </AnimatePresence>
       </ul>
       {etapa === 2 && (
         <p className="nota-chat">

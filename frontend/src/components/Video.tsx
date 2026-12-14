@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { resolverVideo } from "../lib/video";
+import { Revelar } from "./Revelar";
 
 export function Video({ url }: { url: string | null }) {
   const [cargar, setCargar] = useState(false);
   if (!url) return null;
   const video = resolverVideo(url);
   return (
-    <section id="video" className="seccion" aria-labelledby="t-video">
+    <Revelar as="section" id="video" className="seccion" aria-labelledby="t-video">
       <h2 id="t-video">El video</h2>
       {video.tipo === "youtube" && cargar && (
         <div className="video-marco">
@@ -29,6 +30,6 @@ export function Video({ url }: { url: string | null }) {
           Ver el video<span className="sr-only"> (se abre en otra pestaña)</span>
         </a>
       )}
-    </section>
+    </Revelar>
   );
 }

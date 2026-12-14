@@ -1,9 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { leerPedidos } from "../lib/api";
 import { App } from "../App";
 import { simularRed } from "./red";
+import { fijarVisibilidadPorDefecto } from "./observador";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -111,7 +112,9 @@ describe("Últimos pedidos", () => {
     });
     render(<App />);
     expect(screen.getByText("Cargando pedidos…")).toBeInTheDocument();
-    expect(await screen.findByText("$0.16")).toBeInTheDocument();
+    // El recorrido también muestra $0.16: se busca solo dentro de la lista de pedidos.
+    const lista = within(document.getElementById("pedidos")!);
+    expect(await lista.findByText("$0.16")).toBeInTheDocument();
     expect(screen.getByText("✓ Pagado")).toBeInTheDocument();
     expect(screen.getByText("sin ajustar")).toBeInTheDocument();
     expect(screen.getByText("hace 3 horas")).toBeInTheDocument();
@@ -151,5 +154,42 @@ describe("Últimos pedidos", () => {
     simularRed({ ...config, "/api/publico/pedidos-demo": { json: { no: "es lista" } } });
     render(<App />);
     expect(await screen.findByText(/La lista de pedidos no es una lista/)).toBeInTheDocument();
+  });
+});
+
+describe("Revelado al deslizar", () => {
+  it("el contenido está en el DOM y es accesible por rol aunque el revelado nunca dispare", async () => {
+    fijarVisibilidadPorDefecto(false);
+    simularRed({
+      "/api/publico/config": { json: { bot_usuario: "chekalo_bot", video_url: null } },
+      "/api/publico/pedidos-demo": { estado: 500 },
+    });
+    render(<App />);
+    expect(await screen.findByRole("link", { name: /Abrir la demo en Telegram/ })).toBeInTheDocument();
+    expect(await screen.findByText(/No pudimos cargar los pedidos/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+  });
+});
+
+describe("Estructura", () => {
+  it("\"Cómo viaja el cobro\" es su propia sección, justo después del recorrido", () => {
+    simularRed({ "/api/publico/config": { json: { bot_usuario: null, video_url: null } }, ...SIN_PEDIDOS });
+    render(<App />);
+    const conexion = document.getElementById("conexion")!;
+    expect(conexion.previousElementSibling).toBe(document.getElementById("como-funciona"));
+    expect(screen.getByRole("heading", { level: 2, name: "Cómo viaja el cobro" })).toBeInTheDocument();
+  });
+});
+
+describe("Teclado", () => {
+  it("el primer enfocable es Saltar al contenido y apunta a #contenido", async () => {
+    simularRed({ "/api/publico/config": { json: { bot_usuario: null, video_url: null } }, ...SIN_PEDIDOS });
+    render(<App />);
+    await screen.findByText(/se activa pronto/);
+    await userEvent.setup().tab();
+    const saltar = screen.getByRole("link", { name: "Saltar al contenido" });
+    expect(saltar).toHaveFocus();
+    expect(saltar).toHaveAttribute("href", "#contenido");
+    expect(document.getElementById("contenido")).not.toBeNull();
   });
 });

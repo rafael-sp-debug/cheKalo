@@ -2,10 +2,10 @@ import { dinero } from "../lib/dinero";
 import { totalEntregado, totalPedido, type Ejemplo } from "../lib/ejemplo";
 import { useTotalAnimado } from "./useTotalAnimado";
 
-export function Ajuste({ ejemplo }: { ejemplo: Ejemplo }) {
+export function Ajuste({ ejemplo, activo }: { ejemplo: Ejemplo; activo: boolean }) {
   const antes = totalPedido(ejemplo);
   const despues = totalEntregado(ejemplo);
-  const mostrado = useTotalAnimado(antes, despues, ejemplo.pasoCentavos);
+  const mostrado = useTotalAnimado(antes, despues, ejemplo.pasoCentavos, activo);
   const terminado = mostrado === despues;
 
   return (

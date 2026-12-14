@@ -48,4 +48,15 @@ describe("useTotalAnimado", () => {
     expect(result.current).toBe(16);
     expect(cuadros).toHaveLength(0);
   });
+
+  it("con activo=false devuelve desde sin pedir cuadros y al activarse termina en hasta", () => {
+    const { result, rerender } = renderHook(({ activo }) => useTotalAnimado(19, 16, 1, activo), { initialProps: { activo: false } });
+    expect(result.current).toBe(19);
+    expect(cuadros).toHaveLength(0);
+
+    rerender({ activo: true });
+    expect(cuadros).toHaveLength(1);
+    avanzar(1200);
+    expect(result.current).toBe(16);
+  });
 });
