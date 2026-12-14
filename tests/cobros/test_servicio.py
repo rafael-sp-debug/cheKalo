@@ -410,14 +410,40 @@ async def test_monto_sobre_el_maximo_global_no_permitido(ruta_bd):
     assert not pey.posts
 
 
-async def test_sexto_intento_de_un_pedido_real_en_24_horas(ruta_bd, con):
+async def test_rechazos_de_pey_no_cuentan_para_el_limite_por_pedido(ruta_bd, con):
     s = sembrar_pedido(ruta_bd, "ACEPTADO")
     pey = PeyFalso()
     pey.fallo_envio = PeyRechazo("no", tipo="INVALID_REQUEST")
     svc = servicio(ruta_bd, pey)
     for _ in range(5):
         await svc.cobrar_pedido(s.pedido_id, s.usuario_id)
-    with pytest.raises(c.LimiteExcedido):
+    sexto = await svc.cobrar_pedido(s.pedido_id, s.usuario_id)
+    assert (sexto.intento, sexto.estado, len(pey.posts)) == (6, c.EstadoCobro.FALLIDO, 6)
+
+
+async def test_decimo_primer_rechazo_de_un_pedido_real_excede_el_tope_total(ruta_bd, con):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO")
+    pey = PeyFalso()
+    pey.fallo_envio = PeyRechazo("no", tipo="INVALID_REQUEST")
+    svc = servicio(ruta_bd, pey)
+    for _ in range(10):
+        await svc.cobrar_pedido(s.pedido_id, s.usuario_id)
+    with pytest.raises(c.LimiteExcedido, match="totales"):
+        await svc.cobrar_pedido(s.pedido_id, s.usuario_id)
+    assert len(pey.posts) == 10
+
+
+async def test_sexto_intento_incierto_de_un_pedido_real_excede_el_limite(ruta_bd, con):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO")
+    pey = PeyFalso()
+    pey.fallo_envio = PeyIncierto("sin respuesta")
+    svc = servicio(ruta_bd, pey)
+    for _ in range(5):
+        cobro = await svc.cobrar_pedido(s.pedido_id, s.usuario_id)
+        assert cobro.estado == c.EstadoCobro.INCIERTO
+        with transaccion(con):
+            vencer(con, cobro.id)
+    with pytest.raises(c.LimiteExcedido, match="intentos por pedido"):
         await svc.cobrar_pedido(s.pedido_id, s.usuario_id)
     assert len(pey.posts) == 5
 
