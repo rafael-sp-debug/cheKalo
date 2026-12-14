@@ -229,6 +229,9 @@ curl -sI https://<dominio>/salud
 ## Si algo falla
 
 - `systemctl status chekalo` en rojo: `sudo journalctl -u chekalo -n 100`; casi siempre es una variable del `.env`.
+- `/salud` responde 503 con `tareas caidas: bot`: el token del bot está mal o lo revocaron. En el journal sale
+  `InvalidToken` (el token aparece como `***`). Corrige `TELEGRAM_BOT_TOKEN` y reinicia; el resto (página, webhook,
+  conciliador) sigue funcionando mientras tanto.
 - El webhook responde 503: falta `PEY_WEBHOOK_SECRET`. Responde 400 con un pago real: revisa que el secreto sea el
   del portal y que el reloj esté sincronizado (`chronyc tracking`).
 - Caddy no consigue certificado: el DNS aún no apunta al servidor o el 80/443 está cerrado.

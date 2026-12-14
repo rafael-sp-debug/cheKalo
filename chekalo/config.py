@@ -99,7 +99,37 @@ def cargar(entorno: Optional[Mapping[str, str]] = None) -> Config:
     return cfg
 
 
-def configurar_registro() -> None:
+class _TaparSecretos(logging.Filter):
+    """Cambia los secretos por *** en el mensaje y en la traza: python-telegram-bot, por ejemplo,
+    pone el token en el texto de InvalidToken."""
+
+    def __init__(self, secretos: tuple[str, ...]) -> None:
+        super().__init__()
+        self.secretos = secretos
+
+    def _tapar(self, texto: str) -> str:
+        for secreto in self.secretos:
+            texto = texto.replace(secreto, "***")
+        return texto
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg, record.args = self._tapar(record.getMessage()), None
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = self._tapar(record.exc_text)
+        return True
+
+
+def configurar_registro(secretos: tuple[str, ...] = ()) -> None:
     logging.basicConfig(level=logging.INFO)
+    # Los cortos no se tapan: reemplazarlos borraría texto normal.
+    filtro = _TaparSecretos(tuple(s for s in secretos if len(s) >= 8))
+    for nombre in ("", "uvicorn", "uvicorn.error", "uvicorn.access"):
+        for manejador in logging.getLogger(nombre).handlers:
+            # Al llamarse de nuevo (otra app en el mismo proceso) se reemplaza el filtro anterior.
+            for viejo in [f for f in manejador.filters if isinstance(f, _TaparSecretos)]:
+                manejador.removeFilter(viejo)
+            manejador.addFilter(filtro)
     # httpx registra las URLs de Telegram, que llevan el token del bot.
     logging.getLogger("httpx").setLevel(logging.WARNING)

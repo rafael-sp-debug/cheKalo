@@ -108,7 +108,7 @@ def crear_app(entorno: Optional[Mapping[str, str]] = None,
     async def vida(app: FastAPI):
         env = entorno if entorno is not None else {**config.leer_dotenv(), **os.environ}
         cfg = config.cargar(env)
-        config.configurar_registro()
+        config.configurar_registro((cfg.telegram_bot_token, cfg.pey_api_key, cfg.pey_webhook_secret))
         db.preparar(cfg.ruta_bd)
         conciliador.recuperar_al_arrancar(cfg.ruta_bd)
         app.state.config = cfg
