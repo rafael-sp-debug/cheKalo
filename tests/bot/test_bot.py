@@ -224,3 +224,19 @@ async def test_aviso_de_un_pedido_que_ya_cambio_no_llega_a_la_tienda(mundo):
     await e.avisos()
     assert len(e.mensajes(TIENDA)) == antes
     assert e.sql("SELECT COUNT(*) FROM eventos WHERE entregado_en IS NULL") == [(0,)]
+
+
+async def test_motivo_que_ya_no_aplica_limpia_el_paso(mundo):
+    e = mundo
+    listo_para_cobrar(e)
+    await _hasta_la_tienda(e)
+    await e.tocar(TIENDA, e.boton(TIENDA, "objetar:"))
+    await e.escribir(PROVEEDOR, "/cancelar")
+    await e.tocar(PROVEEDOR, e.boton(PROVEEDOR, "cancelar:"))
+
+    await e.escribir(TIENDA, "Faltó un refresco")
+    assert e.ultimo(TIENDA) == textos.ERRORES["TRANSICION_INVALIDA"]
+    assert e.sql("SELECT contexto_pedido_id, contexto_paso FROM usuarios WHERE telegram_user_id=?",
+                 TIENDA) == [(None, None)]
+    await e.escribir(TIENDA, "hola")
+    assert e.ultimo(TIENDA) == textos.AYUDA
