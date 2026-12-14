@@ -58,3 +58,27 @@ def test_dotenv(tmp_path):
     p.write_text("sin igual\n")
     with pytest.raises(ErrorConfig):
         leer_dotenv(str(p))
+
+
+def test_el_registro_tapa_los_secretos_en_mensaje_y_traza():
+    import io
+    import logging
+    from chekalo.config import configurar_registro
+    token = "123456789:AAsecreto_del_bot_0123456789abcdefghi"
+    salida = io.StringIO()
+    raiz = logging.getLogger()
+    manejador = logging.StreamHandler(salida)
+    raiz.addHandler(manejador)
+    try:
+        configurar_registro((token, "corto"))
+        try:
+            raise RuntimeError(f"The token `{token}` was rejected by the server.")
+        except RuntimeError as e:
+            logging.getLogger("chekalo.app").error("la tarea de fondo %s murio con %s", "bot", token, exc_info=e)
+        logging.getLogger("x").warning("texto corto normal")
+    finally:
+        raiz.removeHandler(manejador)
+    texto = salida.getvalue()
+    assert token not in texto
+    assert texto.count("***") >= 2 and "RuntimeError" in texto
+    assert "texto corto normal" in texto

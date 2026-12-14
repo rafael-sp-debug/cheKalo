@@ -19,7 +19,7 @@ def main() -> None:
         raise SystemExit("chekalo.bot.local solo corre con PEY_MODO=falso")
     if not cfg.telegram_bot_token:
         raise SystemExit("falta TELEGRAM_BOT_TOKEN en .env")
-    config.configurar_registro()
+    config.configurar_registro((cfg.telegram_bot_token,))
     db.preparar(cfg.ruta_bd)
     cobros = CobrosFalsos(cfg.ruta_bd)
     bot = crear_bot(cfg, cobros)
