@@ -442,3 +442,11 @@ tbody th { font-weight: 600; }
   .vista { position: static; }
   .paso { min-height: 0; }
 }
+
+/* Mensajes compactos del chat */
+.linea-total { margin-top: 2px; font-weight: 700; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.chip {
+  padding: 2px 8px; font-size: .75rem; font-weight: 600; color: var(--p-acento);
+  border: 1px solid var(--p-linea); border-radius: 999px; background: var(--fondo);
+}

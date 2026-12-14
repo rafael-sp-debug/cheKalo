@@ -16,10 +16,14 @@ type Etapa = "inicio" | "ajuste" | "foto" | "confirmar" | "tienda" | "banco" | "
 const BASE: Linea[] = ejemplo("demo").lineas.map((l) => ({ ...l, entregado: l.pedido }));
 const totalDe = (ls: Linea[]) => ls.reduce((s, l) => s + l.entregado * l.precioCentavos, 0);
 const TOTAL_PEDIDO = totalDe(BASE);
-const desglose = (ls: Linea[]) =>
-  ls.map((l) => `${l.nombre}: ${l.pedido === l.entregado ? l.entregado : `${l.pedido} → ${l.entregado}`}`);
+const resumen = (ls: Linea[]) => ls.map((l) => `${l.entregado} ${l.nombre.toLowerCase()}`).join(" · ");
+// Solo lo que cambió: así el mensaje cabe sin deslizar.
+const desglose = (ls: Linea[]) => {
+  const cambios = ls.filter((l) => l.pedido !== l.entregado);
+  return cambios.length ? cambios.map((l) => `${l.nombre}: ${l.pedido} → ${l.entregado}`) : ["Llegó todo completo"];
+};
 
-function Burbuja({ msg }: { msg: Mensaje }) {
+function Burbuja({ msg, conRol }: { msg: Mensaje; conRol: boolean }) {
   const reducido = useReducedMotion();
   return (
     <m.li
@@ -28,7 +32,7 @@ function Burbuja({ msg }: { msg: Mensaje }) {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reducido ? duracion.rapida : duracion.normal, ease: curva.suave }}
     >
-      {msg.rol && <span className="quien">Como {msg.rol}</span>}
+      {msg.rol && <span className={conRol ? "quien" : "sr-only"}>Como {msg.rol}</span>}
       {msg.lineas.map((l, i) => <span key={i} className="linea">{l}</span>)}
     </m.li>
   );
@@ -55,6 +59,11 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
   // El bot "escribe" un momento antes de contestar; luego cambia la etapa (y con ella los botones).
   const responder = (yo: string | null, bot: Omit<Mensaje, "id">[], despues: Etapa, alTerminar?: () => void) => {
     interactuo.current = true;
+    // Cada fase muestra solo su intercambio (la última pregunta del bot, la respuesta y lo nuevo): no hay que deslizar.
+    setMensajes((ms) => {
+      const ultimoBot = [...ms].reverse().find((x) => x.de === "bot");
+      return ultimoBot ? [ultimoBot] : [];
+    });
     if (yo) agregar({ de: "yo", lineas: [yo] });
     setEscribiendo(true);
     window.clearTimeout(temporizador.current);
@@ -77,7 +86,7 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
     siguienteId.current = 0;
     agregar({
       de: "bot", rol: "repartidor",
-      lineas: ["Pedido de ejemplo para la tienda:", ...BASE.map((l) => `${l.pedido} ${l.nombre.toLowerCase()}`), `Total: ${dinero(TOTAL_PEDIDO)}`],
+      lineas: ["Pedido de hoy", resumen(BASE), `Total: ${dinero(TOTAL_PEDIDO)}`],
     });
     setEtapa("inicio");
   };
@@ -109,14 +118,14 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
   };
 
   const pedirConfirmacion = (yo: string | null) =>
-    responder(yo, [{ de: "bot", rol: "repartidor", lineas: ["Así queda:", ...desglose(lineas), `Total a cobrar: ${dinero(total)} (antes ${dinero(TOTAL_PEDIDO)})`, "¿Lo confirmas?"] }], "confirmar");
+    responder(yo, [{ de: "bot", rol: "repartidor", lineas: [...desglose(lineas), `A cobrar: ${dinero(total)}`, "¿Lo confirmas?"] }], "confirmar");
 
   const botones: Boton[] = (() => {
     switch (etapa) {
       case "inicio":
         return [
           { texto: "Entrega completa", accion: () => pedirConfirmacion("Entrega completa") },
-          { texto: "Hubo un problema", principal: true, accion: () => responder("Hubo un problema", [{ de: "bot", rol: "repartidor", lineas: ["Marca lo que faltó o llegó dañado y toca Listo."] }], "ajuste") },
+          { texto: "Hubo un problema", principal: true, accion: () => responder("Hubo un problema", [{ de: "bot", rol: "repartidor", lineas: ["Marca lo que faltó o llegó dañado."] }], "ajuste") },
         ];
       case "ajuste":
         return [
@@ -131,7 +140,7 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
               ? responder("Listo", [{ de: "bot", lineas: ["No se entregó nada, así que el pedido quedó cancelado."] }], "fin")
               : total === TOTAL_PEDIDO
                 ? pedirConfirmacion("Listo")
-                : responder("Listo", [{ de: "bot", rol: "repartidor", lineas: ["Mándame una foto de lo que llegó dañado o de lo que sí se entregó."] }], "foto"),
+                : responder("Listo", [{ de: "bot", rol: "repartidor", lineas: ["Mándame una foto de lo dañado."] }], "foto"),
           },
         ];
       case "foto":
@@ -140,13 +149,13 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
         return [{
           texto: `Confirmar ${dinero(total)}`, principal: true,
           accion: () => responder(`Confirmar ${dinero(total)}`, [
-            { de: "bot", rol: "repartidor", lineas: ["Listo. Le mandé el desglose a la tienda."] },
-            { de: "bot", rol: "tienda", lineas: ["Llegó tu pedido. Esto es lo que se entregó:", ...desglose(lineas), `A pagar: ${dinero(total)}`] },
+            { de: "bot", rol: "repartidor", lineas: ["Le mandé el desglose a la tienda."] },
+            { de: "bot", rol: "tienda", lineas: ["Llegó tu pedido:", resumen(lineas), `A pagar: ${dinero(total)}`] },
           ], "tienda"),
         }];
       case "tienda":
         return [
-          { texto: `Aceptar y pagar ${dinero(total)}`, principal: true, accion: () => responder(`Aceptar y pagar ${dinero(total)}`, [{ de: "bot", rol: "tienda", lineas: [`Te mandé un cobro CoDi por ${dinero(total)}. Apruébalo en la app de tu banco.`] }], "banco", () => setBancoAbierto(true)) },
+          { texto: `Aceptar y pagar ${dinero(total)}`, principal: true, accion: () => responder(`Aceptar y pagar ${dinero(total)}`, [{ de: "bot", rol: "tienda", lineas: ["Te llegó el cobro CoDi a tu banco."] }], "banco", () => setBancoAbierto(true)) },
           { texto: "Objetar", accion: () => responder("Objetar: faltó una caja completa", [{ de: "bot", rol: "tienda", lineas: ["Listo. Le avisé al repartidor."] }], "fin") },
         ];
       default:
@@ -156,7 +165,7 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
 
   const aprobar = () => {
     setBancoAbierto(false);
-    responder(null, [{ de: "bot", lineas: [`Listo: el pedido quedó pagado (${dinero(total)}).`] }], "fin");
+    responder(null, [{ de: "bot", lineas: [`Pagado: ${dinero(total)} ✓`] }], "fin");
   };
 
   return (
@@ -164,7 +173,11 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
       <Telefono etiqueta="Demo simulada del bot de cheKalo" cabecera={<CabeceraChat nombre="Bot de cheKalo" detalle={escribiendo ? "escribiendo…" : "simulación"} />}>
         <div className="demo-mensajes" ref={lista}>
           <ul className="chat-lista" role="log" aria-label="Mensajes de la demo" aria-live="polite">
-            {mensajes.map((msg) => <Burbuja key={msg.id} msg={msg} />)}
+            {mensajes.map((msg, i) => {
+              // La etiqueta de papel solo se ve cuando cambia; el lector de pantalla la oye siempre.
+              const previo = mensajes.slice(0, i).reverse().find((x) => x.rol);
+              return <Burbuja key={msg.id} msg={msg} conRol={!!msg.rol && previo?.rol !== msg.rol} />;
+            })}
           </ul>
           {escribiendo && <p className="escribiendo" aria-hidden="true"><span /><span /><span /></p>}
         </div>

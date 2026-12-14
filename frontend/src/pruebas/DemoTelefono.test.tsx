@@ -26,7 +26,7 @@ describe("Demo simulada en el teléfono", () => {
     const banco = screen.getByRole("dialog", { name: /Cobro CoDi/ });
     expect(within(banco).getByRole("button", { name: "Aprobar" })).toHaveFocus();
     await u.click(within(banco).getByRole("button", { name: "Aprobar" }));
-    expect(within(log()).getByText("Listo: el pedido quedó pagado ($0.16).")).toBeInTheDocument();
+    expect(within(log()).getByText("Pagado: $0.16 ✓")).toBeInTheDocument();
 
     const reinicio = screen.getByRole("button", { name: "Empezar de nuevo" });
     expect(reinicio).toHaveFocus();
