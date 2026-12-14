@@ -160,6 +160,19 @@ def cancelar(con, pedido_id: int, usuario_id: int) -> None:
         _cambiar(con, p, "CANCELADO")
 
 
+def exigir_acceso(con, pedido_id: int, usuario_id: int, estados: set[str] | None = None,
+                  version: int | None = None):
+    """Para mostrar un pedido o validar un botón: quien lo reparte o la tienda. Devuelve la fila."""
+    p = _pedido(con, pedido_id)
+    try:
+        _exigir_repartidor(con, p, usuario_id)
+    except SinPermiso:
+        _exigir_tienda(con, p, usuario_id)
+    if estados is not None:
+        _exigir(p, estados, version)
+    return p
+
+
 def _pedido(con, pedido_id: int):
     p = con.execute("SELECT * FROM pedidos WHERE id=?", (pedido_id,)).fetchone()
     if p is None:
