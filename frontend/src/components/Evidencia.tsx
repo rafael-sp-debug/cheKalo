@@ -19,26 +19,11 @@ export function Sello({ className, retraso, children, ...resto }: { className: s
   );
 }
 
-/** La grieta se dibuja al verse (pathLength 0 → 1); con movimiento reducido solo aparece. */
-function Grieta({ d }: { d: string }) {
-  const reducido = useReducedMotion();
-  return (
-    <m.path
-      className="c-grieta"
-      d={d}
-      initial={reducido ? { opacity: 0 } : { pathLength: 0 }}
-      whileInView={reducido ? { opacity: 1 } : { pathLength: 1 }}
-      viewport={{ once: true, amount: 0.5 }}
-      transition={{ duration: reducido ? duracion.rapida : duracion.lenta, ease: curva.suave, delay: reducido ? 0 : 0.5 }}
-    />
-  );
-}
-
 export function Evidencia() {
   return (
     <figure className="evidencia">
       <div className="foto">
-        <svg viewBox="0 0 320 240" role="img" aria-label="Ilustración de una caja de cartón abierta con una esquina aplastada y una grieta, botellas de refresco que asoman, una etiqueta de envío, cinta adhesiva y una galleta rota en el piso">
+        <svg viewBox="0 0 320 240" role="img" aria-label="Ilustración de una caja de cartón abierta con una esquina aplastada, botellas de refresco que asoman, una etiqueta de envío y cinta adhesiva">
           <defs>
             <pattern id="corrugado" width="5" height="6" patternUnits="userSpaceOnUse"><path d="M1 0V6" className="c-flauta" /></pattern>
             <g id="botella">
@@ -61,17 +46,10 @@ export function Evidencia() {
           <path className="c-pliegue" d="M60 100L150 134L250 100" />
           <path className="c-abolladura" d="M212 195L228 184L246 176L238 160L252 150L226 158L216 174Z" />
           <path className="c-pliegue" d="M216 174L226 158M228 184L216 174" />
-          <Grieta d="M226 158L236 168L222 176L232 183L224 190" />
           <path className="c-cinta" d="M188 120L206 114V150L202 154L198 149L193 155L188 150Z" />
           <path className="c-papel" d="M78 128L122 145V172L78 155Z" />
           <path className="c-tinta-et" d="M84 137L116 149M84 144L104 152M84 151L112 162" />
           <path className="c-sello-et" d="M106 156L118 160V168L106 164Z" />
-          <g className="c-galleta">
-            <path d="M290 198A17 17 0 0 0 278 230L281 223L288 216L283 208Z" />
-            <path transform="translate(9 3) rotate(10 284 214)" d="M290 198A17 17 0 0 1 278 230L281 223L288 216L283 208Z" />
-            <circle cx="276" cy="212" r="1.8" /><circle cx="300" cy="218" r="1.8" />
-            <circle className="c-miga" cx="304" cy="232" r="1.5" /><circle className="c-miga" cx="270" cy="234" r="1.2" /><circle className="c-miga" cx="312" cy="224" r="1.3" />
-          </g>
         </svg>
         <Sello className="sello-evidencia" retraso={0.2}>Evidencia</Sello>
       </div>
