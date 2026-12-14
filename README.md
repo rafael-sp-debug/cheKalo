@@ -154,6 +154,7 @@ Para desplegar en un servidor, sigue [despliegue/README.md](despliegue/README.md
 - [Procesos del equipo](docs/procesos.md): instalar, probar, cobro de prueba y ramas
 - [Despliegue](despliegue/README.md)
 - [Página pública](frontend/README.md)
+- Entrega: [descripción](docs/descripcion.md), [instrucciones de prueba](docs/instrucciones-de-prueba.md), [guion del video](docs/guion-video.md) y [lista de revisión](docs/lista-de-entrega.md)
 
 ## Llaves y datos privados
 
