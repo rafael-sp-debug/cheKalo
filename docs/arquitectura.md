@@ -811,7 +811,8 @@ Límites, aplicados en `cobros/servicio.py` y no en el bot:
 | Monto por cobro en demo | 100 centavos |
 | Cobros por persona en 24 h (demo) | 3 |
 | Cobros demo en total en 24 h | 100 |
-| Intentos por pedido real en 24 h | 5 |
+| Intentos por pedido real en 24 h (sin contar los FALLIDO) | 5 |
+| Intentos totales por pedido real en 24 h (contando los FALLIDO) | 10 |
 | Monto máximo global | `MONTO_MAXIMO_CENTAVOS`, por omisión 100 |
 | Interruptor general | `COBROS_ACTIVOS`, por omisión 0 |
 
