@@ -29,9 +29,15 @@ ENTORNO_PEY = "produccion"
 _PREFIJOS_RESERVADOS = ("api/", "webhooks/")
 _RUTAS_RESERVADAS = ("api", "webhooks", "panel", "salud")
 
-# Punto de enganche del bot de Telegram (tarea 007): recibe la config y el cliente de Pey
-# compartido, y devuelve las corrutinas de fondo por nombre.
+# Recibe la config y el cliente de Pey compartido, y devuelve las corrutinas de fondo por nombre.
 FabricaTareas = Callable[[config.Config, Any], Mapping[str, Coroutine[Any, Any, None]]]
+
+
+def _tareas_bot(cfg: config.Config, pey: Any) -> Mapping[str, Coroutine[Any, Any, None]]:
+    # Import tardio: sin token no se carga python-telegram-bot.
+    from chekalo.bot import crear_bot
+    from chekalo.cobros.servicio import ServicioCobros
+    return {"bot": crear_bot(cfg, ServicioCobros(cfg, pey)).correr()}
 
 
 class _PeyApagado:
@@ -124,10 +130,8 @@ def crear_app(entorno: Optional[Mapping[str, str]] = None,
             app.add_api_route("/{ruta:path}", _servir_cliente(frontend_dist),
                               methods=["GET", "HEAD"], include_in_schema=False)
             lanzar("conciliador", conciliador.correr(cfg.ruta_bd, pey))
-            if cfg.telegram_bot_token and tareas_extra is None:
-                log.warning("TELEGRAM_BOT_TOKEN esta puesto pero no hay bot integrado; no arranca")
-            elif cfg.telegram_bot_token:
-                for nombre, corrutina in tareas_extra(cfg, pey).items():
+            if cfg.telegram_bot_token:
+                for nombre, corrutina in (tareas_extra or _tareas_bot)(cfg, pey).items():
                     lanzar(nombre, corrutina)
             yield
         finally:
