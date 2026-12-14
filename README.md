@@ -1,39 +1,73 @@
-# cheKalo
+<p align="center">
+  <img src="docs/img/portada.png" alt="Portada de cheKalo: Se cobra lo que llegó. Nota: 10 refrescos; llegaron 8; se cobra 8." width="100%">
+</p>
 
-**Se cobra lo que llegó, y si algo faltó, queda la evidencia.**
+<h1 align="center">cheKalo</h1>
 
-> Borrador inicial de la idea. Va a cambiar conforme la construyamos y la probemos con usuarios reales.
+<p align="center"><b>Se cobra lo que llegó, y si algo faltó, queda la evidencia.</b></p>
 
-Proyecto para [Hackatón México 2026](https://hackatonmexico.com/). Usa CoDi a través de la API de pey.
+<p align="center">
+  <a href="#así-se-cobra-lo-que-llegó">Cómo funciona</a> ·
+  <a href="#pruébalo-tú">Pruébalo</a> ·
+  <a href="#correr-en-local">Correr en local</a> ·
+  <a href="docs/arquitectura.md">Arquitectura</a>
+</p>
 
-## El problema
+Proyecto para [Hackatón México 2026](https://hackatonmexico.com/). Cobra con CoDi a través de la API de Pey.
 
-Un proveedor surte a una tiendita y no siempre llega lo que dice la nota: faltan cajas o algo viene dañado. La cuenta se corrige a mano y después hay que cuadrar el pago con el pedido.
+El proveedor surte y la nota no cuadra con lo que llegó: faltan piezas o algo viene dañado, y la cuenta se corrige a
+mano. **cheKalo ajusta el total a la entrega y manda el cobro por ese monto**, con el desglose de cada artículo.
 
-Es nuestra hipótesis de partida y falta validarla con proveedores y tiendas.
+## Así se cobra lo que llegó
 
-## La idea
+Un pedido de ejemplo, paso a paso, tal como lo cuenta la página. En la demo cada pieza cuesta un centavo.
 
-Un bot de chat que ajusta la cuenta a lo que de verdad se entregó y manda el cobro en ese momento, con el desglose de cada artículo.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/img/paso-1.png" alt="Paso 1: el bot muestra el pedido de ejemplo"></td>
+    <td width="50%"><img src="docs/img/paso-2.png" alt="Paso 2: el repartidor escribe lo que faltó y el bot arma el desglose"></td>
+  </tr>
+  <tr>
+    <td><b>1. Llega.</b> El bot muestra lo que el proveedor mandó en la nota; el repartidor elige entre entrega completa o un problema.</td>
+    <td><b>2. Faltante.</b> El repartidor lo escribe con sus palabras. El bot arma el desglose por artículo y pide confirmar.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/paso-3.png" alt="Paso 3: caja con evidencia"></td>
+    <td><img src="docs/img/paso-4.png" alt="Paso 4: tabla de pedido contra entrega y total ajustado"></td>
+  </tr>
+  <tr>
+    <td><b>3. Evidencia.</b> Si hubo un problema, el bot pide una foto. La tienda la ve junto al desglose; no cambia el total.</td>
+    <td><b>4. Ajuste.</b> El código recalcula con lo entregado: de $0.19 a $0.16. Una persona confirma el total.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/paso-5.png" alt="Paso 5: solicitud de cobro CoDi en una pantalla genérica de banco"></td>
+    <td><img src="docs/img/paso-6.png" alt="Paso 6: pedido pagado y avisos a la tienda y al repartidor"></td>
+  </tr>
+  <tr>
+    <td><b>5. Cobro.</b> La tienda acepta y le llega un cobro CoDi por el total ajustado. Ella lo aprueba en su banco.</td>
+    <td><b>6. Pagado.</b> Al confirmarse el pago, el pedido queda pagado y se avisa a las dos partes.</td>
+  </tr>
+</table>
 
-## Cómo funcionaría
+Con precios reales el mismo pedido se ve así:
 
-1. **Alta:** el proveedor sube un Excel con folio del pedido, tienda, teléfono, artículo, cantidad y precio.
-2. **Verificación:** la tienda acepta en el chat y paga un cobro de prueba de $0.01.
-3. **Entrega:** el repartidor abre el pedido y marca "Entrega completa" o escribe qué faltó o llegó dañado.
-4. **Evidencia:** si hubo un problema, el bot pide una foto de lo dañado o de lo que sí se entregó.
-5. **Ajuste:** el bot recalcula el total y el repartidor lo confirma.
-6. **Cobro:** la tienda revisa el desglose y la foto, y acepta u objeta. Si acepta, aprueba el pago en la app de su banco.
-7. **Cierre:** al confirmarse el pago, el pedido queda pagado y se avisa a ambas partes.
-
-### Ejemplo
-
-| Artículo | Pedido | Entregado | Precio | Total |
+| Artículo | Pedido | Llegó | Precio | Total |
 |---|---:|---:|---:|---:|
-| Refresco | 10 | 8 | $180 | $1,440 |
-| Agua | 5 | 5 | $90 | $450 |
+| Refrescos | 10 | 8 | $180 | $1,440 |
+| Aguas | 5 | 5 | $90 | $450 |
 | Galletas | 4 | 3 | $120 | $360 |
-| **Total** | **$2,730** | | | **$2,250** |
+| **A cobrar** | | | **antes $2,730** | **$2,250** |
+
+## Cómo viaja el cobro
+
+<img src="docs/img/conexion.png" alt="Diagrama: Bot, cheKalo, Pey, CoDi, banco de la tienda, aviso de pago y pedido pagado" width="100%">
+
+1. **Bot:** el repartidor confirma el total y la tienda acepta. El bot lleva los mensajes; los montos no salen de él.
+2. **cheKalo** pide el cobro por la API de Pey, por el monto que calculó.
+3. **Pey** presenta la solicitud como un cobro **CoDi**, que llega al banco de la tienda ligado a su número.
+4. Con el pago aprobado, el dinero pasa **directo al proveedor** y Pey avisa a cheKalo.
+5. cheKalo comprueba que el monto coincida y marca el pedido como **pagado**. Si un aviso se pierde, el conciliador
+   lo recupera consultando a Pey.
 
 ## Reglas del producto
 
@@ -41,45 +75,54 @@ Un bot de chat que ajusta la cuenta a lo que de verdad se entregó y manda el co
 - Cada pago lo aprueba la tienda en su banco. CoDi no hace cargos automáticos.
 - La IA interpreta mensajes, pero no decide montos: el total lo calcula el código y lo confirma una persona.
 - La foto es evidencia; no cambia el total por sí sola.
-- Solo se envían cobros a tiendas que aceptaron recibirlos.
+- Solo se envían cobros a tiendas que aceptaron recibirlos. El bot toma el número del contacto que la persona
+  comparte; nunca se escribe a mano.
 
-## Alcance
+## Pruébalo tú
 
-**Primera versión**
+La demo corre en Telegram: tú haces de repartidor y de tienda, y el cobro de $0.16 llega a la cuenta del equipo.
+Necesitas Telegram y un banco con CoDi activo en el mismo número. Entra con `/demo` en el bot (el enlace aparece en la
+página cuando el bot de producción está activo). Cada persona puede hacer hasta 3 cobros de demo cada 24 horas.
 
-- [ ] Cobro real de $0.01 con CoDi y aviso de pago
-- [ ] Carga de pedidos desde Excel con formato fijo
-- [ ] Bot de Telegram para repartidor y tienda
-- [ ] Ajuste de la entrega y desglose por artículo
-- [ ] Foto como evidencia
-- [ ] Panel sencillo y demo pública
+<img src="docs/img/pedidos.png" alt="Últimos pedidos de la demo, sin nombres ni teléfonos" width="100%">
 
-**Si alcanza el tiempo**
+La página lista los diez pedidos de demo más recientes, sin nombres ni teléfonos.
 
-- [ ] QR por pedido
-- [ ] Notas de voz
-- [ ] WhatsApp
-- [ ] Ventas a consignación
+## Estado
 
+| Parte | Estado |
+|---|---|
+| Cliente de Pey, cobros, aviso de pago y conciliador | Hecho y probado con dobles |
+| Pedidos desde Excel, accesos de tienda y repartidor | Hecho |
+| Bot de Telegram con ajuste, foto y cobro | Hecho; falta probarlo con el bot real |
+| Demo para el jurado | Hecha |
+| Página pública y panel interno | Hechos |
+| Despliegue | Guía lista y simulada; falta el servidor |
+| Primer cobro real de $0.01 y pruebas con personas | Pendiente |
+
+**Si alcanza el tiempo:** QR por pedido, notas de voz, WhatsApp y ventas a consignación.
 **Después:** códigos por caja, facturación, crédito, inventario y rutas.
 
 ## Página pública
 
-Es la página que ve el jurado: una sola página que se recorre deslizando hacia abajo. Explica el problema, cuenta el recorrido de un pedido en 6 pasos (llega, faltante, evidencia, ajuste, cobro y pagado), muestra cómo viaja el cobro entre el bot, cheKalo, Pey y el banco, enlaza a la demo en Telegram y lista los últimos pedidos de la demo sin nombres ni teléfonos.
-
-Está hecha con React, TypeScript y Vite, con animaciones de [motion](https://motion.dev) que respetan la opción de reducir movimiento del sistema. FastAPI la sirve desde `frontend/dist`, así que en el servidor no hay un segundo proceso. Detalles en [frontend/README.md](frontend/README.md).
+Una sola página que se recorre deslizando, con la paleta del proyecto: verde `#134A31`, crema `#F3EAD6` y kraft
+`#E7D6B2`. Está hecha con React, TypeScript y Vite, con animaciones de [motion](https://motion.dev) que respetan la
+opción de reducir movimiento del sistema. FastAPI la sirve desde `frontend/dist`, así que en el servidor no hay un
+segundo proceso. Detalles en [frontend/README.md](frontend/README.md).
 
 ## Estructura
 
 | Carpeta | Qué hay |
 |---|---|
 | `chekalo/` | Servidor en Python: FastAPI, base de datos SQLite y arranque (`app.py`) |
+| `chekalo/pedidos/` | Pedidos, accesos, carga de Excel y demo |
+| `chekalo/bot/` | Bot de Telegram |
 | `chekalo/cobros/` | Cliente de Pey, servicio de cobros, webhook de pagos y conciliador |
 | `chekalo/web/` | Página pública, `/salud`, `/api/publico/*` y panel interno |
 | `frontend/` | Página pública en React |
 | `despliegue/` | Caddy, systemd, respaldo y la guía para desplegar en Ubuntu |
 | `tests/` | Pruebas con `pytest` |
-| `docs/` | Arquitectura y plan de trabajo |
+| `docs/` | Arquitectura, plan de trabajo, procesos e imágenes del README |
 
 ## Correr en local
 
