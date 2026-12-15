@@ -6,14 +6,18 @@ En app.py, que sí une las dos mitades:
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Optional
 
+from telegram.error import TelegramError
 from telegram.ext import Application
 from telegram.request import BaseRequest
 
-from chekalo.bot import avisos, manejadores
+from chekalo.bot import avisos, manejadores, textos
 from chekalo.config import Config
 from chekalo.contrato import ServicioCobros
+
+log = logging.getLogger(__name__)
 
 
 class BotCheKalo:
@@ -26,8 +30,16 @@ class BotCheKalo:
         manejadores.registrar(self.app)
         self._avisos: Optional[asyncio.Task] = None
 
+    async def poner_menu(self) -> None:
+        """El menú es un adorno: si Telegram lo rechaza, el bot arranca igual."""
+        try:
+            await self.app.bot.set_my_commands(textos.COMANDOS)
+        except TelegramError as e:
+            log.warning("no se pudo poner el menu de comandos: %s", e)
+
     async def iniciar(self) -> None:
         await self.app.initialize()
+        await self.poner_menu()
         await self.app.start()
         await self.app.updater.start_polling()
         self._avisos = asyncio.create_task(avisos.correr(self.app.bot, self.app.bot_data["cfg"].ruta_bd))

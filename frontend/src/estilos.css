@@ -402,6 +402,15 @@ tbody th { font-weight: 600; }
 .video-marco { position: relative; aspect-ratio: 16 / 9; background: var(--tinta); max-width: 48rem; border-radius: var(--r-md); overflow: hidden; }
 .video-marco iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 
+.comandos { margin-top: var(--e-16); }
+.comandos h3 { font-size: 1.5rem; margin-bottom: var(--e-2); }
+.comandos-grupos { display: grid; gap: var(--e-6) var(--e-12); margin-top: var(--e-6); }
+.comandos h4 { font-size: 1.0625rem; margin-bottom: var(--e-2); }
+.comandos dl { margin: 0; }
+.comando { display: grid; grid-template-columns: 6.5rem 1fr; gap: var(--e-3); padding: var(--e-3) 0; border-top: 1px solid var(--linea); }
+.comando dt { font-weight: 700; color: var(--acento); }
+.comando dd { margin: 0; }
+
 .sigue { list-style: none; margin: var(--e-8) 0 0; padding: 0; display: grid; gap: var(--e-6) var(--e-12); }
 .sigue li { padding-top: var(--e-4); border-top: 2px solid var(--acento); }
 .sigue h3 { font-size: 1.25rem; margin-bottom: var(--e-2); }
@@ -416,7 +425,7 @@ tbody th { font-weight: 600; }
   .cabecera nav .nav-extra { display: inline-flex; }
   .pedido-fila { grid-template-columns: 1.4fr 1.2fr .8fr .9fr; align-items: baseline; }
   .pedido-montos, .pedido-fecha { text-align: left; }
-  .sigue { grid-template-columns: 1fr 1fr; }
+  .sigue, .comandos-grupos { grid-template-columns: 1fr 1fr; }
 }
 @media (min-width: 56rem) {
   :root { --margen: var(--e-8); --sep: var(--e-24); }
