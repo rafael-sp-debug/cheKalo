@@ -275,7 +275,7 @@ async def test_el_comentario_del_proveedor_llega_a_la_tienda(mundo):
     assert e.ultimo(uid).endswith("Lo verá la tienda.")
     await e.escribir(uid, "Pagan a tiempo")
     await e.avisos()
-    assert e.ultimo(TIENDA) == "Comentario de el proveedor sobre el pedido A-1:\n«Pagan a tiempo»"
+    assert e.ultimo(TIENDA) == "Comentario del proveedor sobre el pedido A-1:\n«Pagan a tiempo»"
 
 
 async def test_sin_tocar_agregar_un_comentario_el_texto_no_se_guarda(mundo):
@@ -286,7 +286,7 @@ async def test_sin_tocar_agregar_un_comentario_el_texto_no_se_guarda(mundo):
     assert e.sql("SELECT comentario FROM calificaciones") == [(None,)]
 
 
-async def test_el_texto_libre_sigue_ajustando_y_objetando_tras_un_comentario_pendiente(mundo):
+async def test_al_guardar_el_comentario_no_queda_un_paso_colgado(mundo):
     e = mundo
     pid, uid = await _con_calificacion(e)
     await e.tocar(uid, f"comentrega:{pid}")
@@ -296,7 +296,7 @@ async def test_el_texto_libre_sigue_ajustando_y_objetando_tras_un_comentario_pen
     assert e.sql("SELECT contexto_paso FROM usuarios WHERE telegram_user_id=?", uid) == [(None,)]
 
 
-@pytest.mark.parametrize("como_sale", ["vencido", "otro botón", "/pedidos", "/ayuda", "/invitar", "/cancelar"])
+@pytest.mark.parametrize("como_sale", ["vencido", "otro botón", "excel:si", "excel:no", "/pedidos", "/ayuda", "/invitar", "/cancelar"])
 async def test_el_paso_del_comentario_se_pierde_y_el_texto_no_se_guarda(mundo, como_sale):
     e = mundo
     pid, uid = await _con_calificacion(e)
@@ -308,6 +308,8 @@ async def test_el_paso_del_comentario_se_pierde_y_el_texto_no_se_guarda(mundo, c
         con.close()
     elif como_sale == "otro botón":
         await e.tocar(uid, f"calentrega:{pid}")
+    elif como_sale.startswith("excel:"):
+        await e.tocar(uid, como_sale)
     else:
         await e.escribir(uid, como_sale)
     await e.escribir(uid, "esto no es un comentario")
