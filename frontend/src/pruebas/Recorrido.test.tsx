@@ -19,6 +19,11 @@ function simularAncho(escritorio: boolean) {
 }
 beforeEach(() => simularAncho(false));
 
+// La animación cambia el DOM en cada cuadro y waitFor revisa en cada cambio: getByText arma un
+// error con todo el árbol cada vez y vuelve lenta la prueba. Comparar texto es barato.
+const esperarTotal = (texto: string) =>
+  waitFor(() => { if (!document.body.textContent?.includes(texto)) throw new Error(`Falta: ${texto}`); }, { timeout: 4000 });
+
 describe("Recorrido", () => {
   it("el paso activo sigue al bloque que cruza la línea media", () => {
     simularAncho(true);
@@ -48,12 +53,12 @@ describe("Recorrido", () => {
     expect(screen.queryByText("Total a cobrar: $0.16")).not.toBeInTheDocument();
 
     act(() => fijarVisible(bloque(4).querySelector(".paso-vista")!, true));
-    await waitFor(() => expect(screen.getByText("Total a cobrar: $0.16")).toBeInTheDocument(), { timeout: 3000 });
+    await esperarTotal("Total a cobrar: $0.16");
 
     await u.click(screen.getByRole("switch", { name: /precios reales/ }));
     expect(screen.getByText("Pedido original").nextElementSibling).toHaveTextContent("$2,730");
-    await waitFor(() => expect(screen.getByText("Total a cobrar: $2,250")).toBeInTheDocument(), { timeout: 3000 });
-  }, 10_000); // dos esperas de hasta 3 s: no caben en los 5 s por defecto
+    await esperarTotal("Total a cobrar: $2,250");
+  }, 10_000);
 
   it("en escritorio la tabla del paso 4 no existe hasta que está activo y entonces el total baja a $0.16", async () => {
     simularAncho(true);
@@ -62,7 +67,7 @@ describe("Recorrido", () => {
     expect(screen.queryByText("A cobrar")).not.toBeInTheDocument();
     act(() => fijarVisible(bloque(4), true));
     expect(screen.getByText("A cobrar").nextElementSibling).toHaveTextContent("$0.19");
-    await waitFor(() => expect(screen.getByText("Total a cobrar: $0.16")).toBeInTheDocument(), { timeout: 3000 });
+    await esperarTotal("Total a cobrar: $0.16");
   });
 
   it("en móvil la barra es un índice de enlaces sin paso activo", () => {
