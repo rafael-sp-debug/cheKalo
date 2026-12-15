@@ -40,11 +40,14 @@ El dinero va directo de la tienda al proveedor; cheKalo nunca lo guarda y la tie
 - Una sola función marca el pedido como pagado, venga el pago del webhook o del conciliador.
 - Los montos se manejan en centavos enteros; el total lo calcula el código, no una IA.
 
-Lo cubren 457 pruebas automáticas, con cobros simultáneos, respuestas de Pey cortadas y avisos repetidos.
+Lo cubren 458 pruebas automáticas, con cobros simultáneos, respuestas de Pey cortadas y avisos repetidos.
 
 ## Pruébalo
 
-La página pública explica el recorrido y enlaza al bot. En la demo, la persona hace de repartidor y de tienda en un pedido de 19 centavos, y el cobro solo llega a su propio número, tomado del contacto que comparte en Telegram. [comprobar: enlace de la página y del bot]
+La página pública explica el recorrido y enlaza al bot. En la demo, la persona hace de repartidor y de tienda en un pedido de 19 centavos, y el cobro solo llega a su propio número, tomado del contacto que comparte en Telegram.
+
+- Página: https://chekalo.duckdns.org
+- Bot: https://t.me/chekalo_mx_bot
 
 Hace falta Telegram y un banco con CoDi activo en el mismo número.
 
