@@ -13,10 +13,10 @@ const ESTADOS: Record<string, string> = {
 function Fila({ p, ahora }: { p: PedidoDemo; ahora: number }) {
   const cambio = p.entregadoCentavos !== null && p.entregadoCentavos !== p.pedidoCentavos;
   return (
-    <Hijo as="li" className="pedido-fila">
+    <Hijo as="li" className={`pedido-fila${p.pagado ? " pagada" : ""}`}>
       <span className="pedido-estado">{ESTADOS[p.estado] ?? p.estado}</span>
       <span className="pedido-montos num">
-        {dinero(p.pedidoCentavos)}
+        <span className={cambio ? "pedido-antes" : undefined}>{dinero(p.pedidoCentavos)}</span>
         {" → "}
         {p.entregadoCentavos === null ? <em>sin ajustar</em> : <strong className={cambio ? "baja" : undefined}>{dinero(p.entregadoCentavos)}</strong>}
       </span>
