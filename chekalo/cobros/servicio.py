@@ -37,8 +37,9 @@ INTENTOS_POR_PEDIDO = 5
 # Tope aparte que sí cuenta los FALLIDO, para no martillar a Pey con rechazos.
 INTENTOS_TOTALES_POR_PEDIDO = 10
 VERIFICACIONES_POR_TIENDA = 3
-# Rechazo sin documentar: antes de abrir otro cobro se busca ese intento en Pey.
-_RECHAZO_DUDOSO = "CREATE_CODI_PN_ERROR"
+VERIFICACIONES_TOTALES_POR_TIENDA = 10
+# Rechazo sin documentar: el cobro pudo salir. Se busca en Pey antes de abrir otro y en el conciliador.
+RECHAZO_DUDOSO = "CREATE_CODI_PN_ERROR"
 # El banco puede confirmar un poco después del vencimiento.
 GRACIA_VENCIMIENTO_SEGUNDOS = 120
 # Misma regla que valida `PeyCliente`; aquí se comprueba antes de insertar el cobro.
@@ -141,13 +142,11 @@ async def pagos_de_qr(pey: PeyCliente, f: sqlite3.Row, qr_id: str) -> list[Trans
     """Pagos `PAID` del QR de ese cobro, del más viejo al más nuevo."""
     try:
         txs = await pey.transacciones_de_qr(qr_id)
-    except PeyRechazo as e:
-        if e.tipo != "NOT_FOUND":
+    except PeyError as e:
+        # Por estado y no por tipo: un 404 con otro tipo dejaría el cobro vivo para siempre.
+        if e.estado_http != 404:
             raise
-        # shortcut: por clave solo se ve la transacción más nueva; basta mientras la lista del QR
-        # funcione. Si en producción responde 404, buscar todas las de la clave.
-        tx = await pey.buscar_por_clave(f["clave"], f["creado_en"])
-        txs = [] if tx is None else [tx]
+        txs = await pey.transacciones_de_clave(f["clave"], f["creado_en"])
     return sorted((t for t in txs if t.estado == "PAID"), key=lambda t: (t.pagado_en or t.creado_en, t.id))
 
 
@@ -263,7 +262,7 @@ class ServicioCobros:
             "SELECT k.*, q.qr_id FROM cobros k LEFT JOIN cobros_qr q ON q.cobro_id = k.id"
             " WHERE k.tipo=? AND k.tienda_id=? AND k.pedido_id IS ?"
             " AND (k.estado='VENCIDO' OR (k.estado='FALLIDO' AND k.error_codigo=?)) ORDER BY k.id",
-            (tipo, tienda_id, pedido_id, _RECHAZO_DUDOSO)).fetchall()
+            (tipo, tienda_id, pedido_id, RECHAZO_DUDOSO)).fetchall()
 
     async def _revisar_previos(self, con: sqlite3.Connection, tipo: str, tienda_id: int,
                                pedido_id: Optional[int]) -> set[int]:
@@ -371,12 +370,14 @@ class ServicioCobros:
             if n >= INTENTOS_TOTALES_POR_PEDIDO:
                 raise _limite("intentos totales por pedido", primero, ahora)
         else:
-            n, primero = con.execute(
-                "SELECT COUNT(*), MIN(creado_en) FROM cobros"
-                " WHERE tipo='VERIFICACION' AND tienda_id=? AND creado_en>?",
-                (ctx["tienda_id"], desde)).fetchone()
+            base = ("SELECT COUNT(*), MIN(creado_en) FROM cobros"
+                    " WHERE tipo='VERIFICACION' AND tienda_id=? AND creado_en>?")
+            n, primero = con.execute(base + " AND estado<>'FALLIDO'", (ctx["tienda_id"], desde)).fetchone()
             if n >= VERIFICACIONES_POR_TIENDA:
                 raise _limite("verificaciones por tienda", primero, ahora)
+            n, primero = con.execute(base, (ctx["tienda_id"], desde)).fetchone()
+            if n >= VERIFICACIONES_TOTALES_POR_TIENDA:
+                raise _limite("verificaciones totales por tienda", primero, ahora)
 
     async def _enviar(self, con: sqlite3.Connection, fila: sqlite3.Row, ctx: dict) -> c.Cobro:
         concepto = concepto_de_cobro(fila["pedido_id"], fila["clave"])

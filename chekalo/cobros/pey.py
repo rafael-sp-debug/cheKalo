@@ -319,8 +319,18 @@ class PeyCliente:
 
     async def buscar_por_clave(self, clave: str, creado_en: int) -> Optional[Transaccion]:
         """None solo si la búsqueda demostró que no está; si no pudo demostrarlo, lanza error."""
+        halladas = await self._buscar(clave, creado_en, solo_una=True)
+        return halladas[0] if halladas else None
+
+    async def transacciones_de_clave(self, clave: str, creado_en: int) -> list[Transaccion]:
+        """Todas las de la clave: un QR se puede pagar más de una vez. Si las páginas se agotan,
+        devuelve lo hallado solo cuando ya incluye un pago; si no, lanza error."""
+        return await self._buscar(clave, creado_en, solo_una=False)
+
+    async def _buscar(self, clave: str, creado_en: int, *, solo_una: bool) -> list[Transaccion]:
         if not clave:
             raise ValueError("falta la clave")
+        halladas: list[Transaccion] = []
         limite = creado_en - MARGEN_BUSQUEDA_SEGUNDOS
         token: Optional[str] = None
         for _ in range(PAGINAS_MAXIMAS):
@@ -334,20 +344,24 @@ class PeyCliente:
                 if not isinstance(item, dict):
                     raise _ilegible("elemento de la lista inválido", resp.status_code)
                 if _clave_de(item) == clave:
-                    return _transaccion(item, resp.status_code)
+                    halladas.append(_transaccion(item, resp.status_code))
+                    if solo_una:
+                        return halladas
                 fecha = item.get("dateCreated")
                 if isinstance(fecha, bool) or not isinstance(fecha, int):
                     raise _ilegible("elemento sin dateCreated", resp.status_code)
                 if fecha < limite:
-                    return None
+                    return halladas
             token = datos.get("nextToken")
             if token is None:
-                return None
+                return halladas
             if not isinstance(token, str):
                 raise _ilegible("nextToken inválido", resp.status_code)
         error = PeyBusquedaAgotada(
             f"Se agotaron {PAGINAS_MAXIMAS} páginas sin llegar a la fecha del cobro")
         log.error("Pey: %s", error)
+        if any(t.estado == "PAID" for t in halladas):
+            return halladas
         raise error
 
     @staticmethod

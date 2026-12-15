@@ -78,6 +78,11 @@ class PeyFalso:
         self.llamadas.append(("buscar", clave))
         return await self._responder()
 
+    async def transacciones_de_clave(self, clave, creado_en):
+        self.llamadas.append(("todas", clave))
+        hallada = await self._responder()
+        return [] if hallada is None else [hallada]
+
 
 def tx(estado, id_="TX-1", monto=19, **kw):
     return Transaccion(id=id_, estado=estado, monto_centavos=monto, creado_en=AHORA,
@@ -447,7 +452,7 @@ async def test_si_la_lista_del_qr_da_404_se_paga_por_clave_o_vence(ruta_bd, con)
     _, pagado = cobro_qr(ruta_bd, con)
     pey = PeyFalso(falla_qr=no_existe, tx=tx("PAID"))
     await una_pasada(ruta_bd, pey, lambda: AHORA + 10)
-    assert leer(con, pagado)["estado"] == "PAGADO" and [l[0] for l in pey.llamadas] == ["qr", "buscar"]
+    assert leer(con, pagado)["estado"] == "PAGADO" and [l[0] for l in pey.llamadas] == ["qr", "todas"]
     _, perdido = cobro_qr(ruta_bd, con)
     await una_pasada(ruta_bd, PeyFalso(falla_qr=no_existe, tx=tx("PENDING", id_="TX-P")), lambda: AHORA + 10)
     assert tuple(leer(con, perdido))[:2] == ("INCIERTO", None)
@@ -494,3 +499,14 @@ async def test_el_qr_guardado_a_media_pasada_no_se_trata_como_push(ruta_bd, con)
     await una_pasada(ruta_bd, pey, lambda: AHORA + 200)
     assert pey.llamadas == [("consultar", "TX-A"), ("qr", "QR-X")]
     assert leer(con, segundo)["estado"] == "INCIERTO"
+
+
+async def test_push_vencido_sin_transaccion_conocida_se_busca_por_clave_cada_hora(ruta_bd, con):
+    s, cid = cobro(ruta_bd, con, "VENCIDO", tx_id=None)
+    pey = PeyFalso()
+    await revisar_vencidos(ruta_bd, pey, lambda: AHORA + 3600)
+    assert leer(con, cid)["estado"] == "VENCIDO"
+    pey.tx = tx("PAID", id_="TX-7")
+    await revisar_vencidos(ruta_bd, pey, lambda: AHORA + 7200)
+    assert tuple(leer(con, cid))[:2] == ("PAGADO", "TX-7")
+    assert pey.llamadas == [("buscar", f"clave-{s.pedido_id}-1")] * 2

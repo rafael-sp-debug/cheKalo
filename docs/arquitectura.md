@@ -35,7 +35,7 @@ Lo que impone la API de Pey:
 | No existe un endpoint para cancelar un cobro **[SPEC]** | Solo hay un intento vivo a la vez; se espera a que venza |
 | `GET /transaction/{id}` devuelve `PENDING` o `PAID` **[SPEC]** | Se puede reparar un webhook perdido |
 | Un QR se puede pagar más de una vez hasta que vence **[SPEC]** | Se sigue revisando después de pagado; otro pago emite `PAGO_DUPLICADO` |
-| `GET /transaction/codi/qr/{id}` lista los pagos de un QR, 20 por página **[SPEC]** | Los pagos de un QR se buscan por su id; si responde 404, por clave |
+| `GET /transaction/codi/qr/{id}` lista los pagos de un QR, 20 por página **[SPEC]** | Los pagos de un QR se buscan por su id; si responde 404, con cualquier tipo, se leen todos los de su clave |
 | `GET /transaction/api-key` lista 80 por página, de la más nueva a la más vieja **[SPEC]** | Se puede buscar un cobro del que no tenemos id |
 | `expiration` mínimo 360 s; `amount` en pesos, no centavos **[SPEC]** | La conversión vive en un solo lugar: `cobros/pey.py` |
 | `externalMetadata` regresa siempre como cadenas **[DOC]** | Se concilia con una clave de texto propia |
@@ -376,11 +376,11 @@ Tiempos: `expiration=360`. `vence_en` se crea como ahora + 30 + 360 (30 s es el 
 | **Pago tardío de un intento vencido** | `VENCIDO` pasa a `PAGADO` y el pedido se cierra. Si ya hay otro intento vivo, el aviso lleva `no_aprobar_otro` y el bot pide ignorarlo |
 | **Se pagan dos intentos** | El segundo se guarda como `PAGADO` y emite `PAGO_DUPLICADO` al proveedor para que devuelva |
 | **Un QR se paga dos veces** | El pago más viejo cierra el pedido. Cada transacción distinta emite un `PAGO_DUPLICADO`, una sola vez. Lo ven el webhook, el conciliador cada 60 s hasta `vence_en + 120`, y luego cada hora durante 24 h |
-| **`400 CREATE_CODI_PN_ERROR`** | `FALLIDO`, aunque no está documentado. Antes de abrir otro cobro se busca por clave: si aparece pagado, se registra; si aparece `PENDING` y aún puede pagarse, no se abre otro |
+| **`400 CREATE_CODI_PN_ERROR`** | `FALLIDO`, aunque no está documentado. Antes de abrir otro cobro se busca por clave: si aparece pagado, se registra; si aparece `PENDING` y aún puede pagarse, no se abre otro. Como el push pudo salir, el conciliador también lo busca: cada 60 s hasta `vence_en + 120` y luego cada hora durante 24 h. El bot dice que no pudo confirmarlo y pide aprobarlo si llegó |
 | **Monto distinto** | No se marca pagado. Emite `REVISION_MANUAL` y queda en el registro |
 | **Transacción desconocida** | Se registra como `DESCONOCIDO` y responde 200 |
 
-Los cobros vencidos se vuelven a consultar cada hora durante 24 horas, para atrapar el pago tardío cuyo webhook se perdió.
+Los cobros vencidos se vuelven a consultar cada hora durante 24 horas, para atrapar el pago tardío cuyo webhook se perdió. Si no se conoce su transacción, se buscan por clave.
 
 ---
 
@@ -572,7 +572,7 @@ Qué excepciones lanza cada método:
 | `cobrar_pedido` | `PedidoNoCobrable`, `PedidoYaPagado`, `SinPermiso`, `TiendaSinConsentimiento`, `TiendaSinVerificar` (no aplica en demo), `CuentaNoLista`, `MontoNoPermitido`, `CobrosDesactivados`, `LimiteExcedido`, `PeyNoDisponible` |
 | `verificar_tienda` | `SinPermiso`, `TiendaSinConsentimiento`, `TiendaYaVerificada`, `CuentaNoLista`, `CobrosDesactivados`, `LimiteExcedido`, `PeyNoDisponible` |
 
-Qué hace el bot según el estado devuelto: `ENVIADO`, "Aprueba el cobro en tu banco, tienes 6 minutos"; `CREADO` o `INCIERTO`, el texto de la sección 4; `FALLIDO`, "No se pudo enviar" con botón de reintento; `PAGADO`, "Ya quedó pagado".
+Qué hace el bot según el estado devuelto: `ENVIADO`, "Aprueba el cobro en tu banco, tienes 6 minutos"; `CREADO` o `INCIERTO`, el texto de la sección 4; `FALLIDO`, "No se pudo enviar" con botón de reintento, o "No pudimos confirmar si el cobro salió" si fue `CREATE_CODI_PN_ERROR`; `PAGADO`, "Ya quedó pagado".
 
 **Aviso para B:** `cobrar_pedido` puede tardar hasta 30 s. Su manejador se registra con `block=False`; si no, un cobro lento congela el bot para todos.
 
@@ -829,6 +829,8 @@ Límites, aplicados en `cobros/servicio.py` y no en el bot:
 | Cobros demo en total en 24 h, sin contar `FALLIDO` | 100 |
 | Intentos por pedido real en 24 h, sin contar `FALLIDO` | 5 |
 | Intentos totales por pedido real en 24 h, contando `FALLIDO` | 10 |
+| Verificaciones por tienda en 24 h, sin contar `FALLIDO` | 3 |
+| Verificaciones totales por tienda en 24 h, contando `FALLIDO` | 10 |
 | Monto máximo global | `MONTO_MAXIMO_CENTAVOS`, por omisión 100 |
 | Interruptor general | `COBROS_ACTIVOS`, por omisión 0 |
 
@@ -927,7 +929,7 @@ Despliegue: un VPS pequeño con Ubuntu 22.04 (trae Python 3.10 y SQLite 3.37), C
 | El concepto se sanea | Otro equipo | Se envía solo con letras, números y espacios |
 | El `id` de `POST /codi/qr` es el de `GET /transaction/codi/qr/{id}` y el `codiQrId` del webhook | **[SPEC]** describe los dos primeros como el IDC; `codiQrId` no sale en el OpenAPI | Pagar un QR real. Si no coinciden, se busca por `cobroClave` |
 | El banco respeta el vencimiento del QR | Ninguna | Si no, cae en pago tardío o duplicado, y se avisa |
-| `400 CREATE_CODI_PN_ERROR` significa que el push no salió | Observado en producción | Se busca por clave antes de abrir otro |
+| `400 CREATE_CODI_PN_ERROR` significa que el push no salió | Observado en producción | Se busca por clave antes de abrir otro y en el conciliador |
 | La lista incluye `PENDING` con `externalMetadata` | Ninguna | Consultar la lista con un cobro sin pagar, el viernes |
 | `GET /transaction/{id}` funciona con el id de un push aún sin pagar | El estado `PENDING` lo sugiere | Igual |
 | Pey reintenta los webhooks fallidos | Ninguna; no está documentado | No se depende de ello |

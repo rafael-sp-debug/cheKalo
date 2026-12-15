@@ -2,6 +2,7 @@
 
 Solo consulta a Pey (GET); nunca manda un POST de cobro. Cada hora reconsulta los vencidos de
 las últimas 24 h. Un QR se puede pagar más de una vez, así que los ya pagados también se revisan.
+Un `FALLIDO` por `RECHAZO_DUDOSO` pudo salir: se busca por clave en los mismos plazos.
 Un error de Pey deja el cobro como está:
 es preferible hacer esperar que abrir un segundo cobro.
 """
@@ -11,13 +12,13 @@ import asyncio
 import logging
 import sqlite3
 import time
-from typing import Awaitable, Callable
+from typing import Awaitable, Callable, Optional
 
 from chekalo import contrato as c
 from chekalo import eventos
-from chekalo.cobros.pey import EXPIRACION_SEGUNDOS, PeyCliente, PeyError, PeyLimite
-from chekalo.cobros.servicio import (GRACIA_VENCIMIENTO_SEGUNDOS, monto_pagado, registrar_pago,
-                                     registrar_pagos_de_qr)
+from chekalo.cobros.pey import EXPIRACION_SEGUNDOS, PeyCliente, PeyError, PeyLimite, Transaccion
+from chekalo.cobros.servicio import (GRACIA_VENCIMIENTO_SEGUNDOS, RECHAZO_DUDOSO, monto_pagado,
+                                     registrar_pago, registrar_pagos_de_qr)
 from chekalo.db import conectar, transaccion
 
 log = logging.getLogger(__name__)
@@ -48,17 +49,19 @@ def recuperar_al_arrancar(ruta_bd: str, reloj: Callable[[], int] = _ahora) -> in
 
 
 async def una_pasada(ruta_bd: str, pey: PeyCliente, reloj: Callable[[], int] = _ahora) -> bool:
-    """Revisa los cobros vivos y busca un segundo pago de los QR pagados que aún sirven.
+    """Revisa los cobros vivos, los QR pagados que aún sirven y los rechazos dudosos que aún podrían pagarse.
 
     Devuelve True si Pey respondió 429 y la pasada se cortó.
     """
     con = conectar(ruta_bd)
     try:
-        # Los pagados al final: un 429 ahí no deja sin revisar a los vivos.
+        # Los cerrados al final: un 429 ahí no deja sin revisar a los vivos.
         cobros = con.execute(
             "SELECT * FROM cobros WHERE estado IN ('CREADO','ENVIADO','INCIERTO')"
-            " OR (estado='PAGADO' AND vence_en>=? AND id IN (SELECT cobro_id FROM cobros_qr))"
-            " ORDER BY estado='PAGADO', id", (reloj() - GRACIA_VENCIMIENTO_SEGUNDOS,)).fetchall()
+            " OR (vence_en>=? AND ((estado='PAGADO' AND id IN (SELECT cobro_id FROM cobros_qr))"
+            " OR (estado='FALLIDO' AND error_codigo=?)))"
+            " ORDER BY estado IN ('PAGADO','FALLIDO'), id",
+            (reloj() - GRACIA_VENCIMIENTO_SEGUNDOS, RECHAZO_DUDOSO)).fetchall()
         for f in cobros:
             try:
                 await _revisar(con, pey, f, reloj)
@@ -77,7 +80,7 @@ async def una_pasada(ruta_bd: str, pey: PeyCliente, reloj: Callable[[], int] = _
 async def revisar_vencidos(ruta_bd: str, pey: PeyCliente,
                            reloj: Callable[[], int] = _ahora) -> bool:
     """Reconsulta los VENCIDO de las últimas 24 h: un pago tardío cuyo webhook se perdió se registra.
-    También los QR PAGADO de ese plazo, por si alguien los pagó dos veces.
+    También los QR PAGADO de ese plazo, por si alguien los pagó dos veces, y los rechazos dudosos.
 
     Devuelve True si Pey respondió 429 y la revisión se cortó.
     """
@@ -86,16 +89,17 @@ async def revisar_vencidos(ruta_bd: str, pey: PeyCliente,
         desde = reloj() - VENTANA_VENCIDOS_SEGUNDOS
         cobros = con.execute(
             "SELECT k.*, q.qr_id FROM cobros k LEFT JOIN cobros_qr q ON q.cobro_id = k.id"
-            " WHERE k.actualizado_en>? AND ((k.estado='VENCIDO' AND k.pey_transaction_id IS NOT NULL)"
-            " OR (k.estado IN ('VENCIDO','PAGADO') AND q.qr_id IS NOT NULL))"
-            " ORDER BY k.estado='PAGADO', k.id", (desde,)).fetchall()
+            " WHERE k.actualizado_en>? AND (k.estado='VENCIDO'"
+            " OR (k.estado='PAGADO' AND q.qr_id IS NOT NULL)"
+            " OR (k.estado='FALLIDO' AND k.error_codigo=?))"
+            " ORDER BY k.estado='PAGADO', k.id", (desde, RECHAZO_DUDOSO)).fetchall()
         for f in cobros:
             try:
                 if f["qr_id"]:
                     await registrar_pagos_de_qr(con, pey, f, f["qr_id"], reloj)
                     continue
-                tx = await pey.consultar(f["pey_transaction_id"])
-                if tx.estado == "PAID":
+                tx = await _transaccion_de(pey, f)
+                if tx is not None and tx.estado == "PAID":
                     with transaccion(con):
                         registrar_pago(con, f["id"], tx.id, monto_pagado(tx),
                                        tx.pagado_en or reloj(), clave_rastreo=tx.clave_rastreo)
@@ -152,11 +156,7 @@ async def _revisar(con: sqlite3.Connection, pey: PeyCliente, f: sqlite3.Row,
             _vencer(con, f, ahora)
         return
 
-    if f["pey_transaction_id"]:
-        tx = await pey.consultar(f["pey_transaction_id"])
-    else:
-        tx = await pey.buscar_por_clave(f["clave"], f["creado_en"])
-
+    tx = await _transaccion_de(pey, f)
     if tx is not None and tx.estado == "PAID":
         with transaccion(con):
             registrar_pago(con, f["id"], tx.id, monto_pagado(tx), tx.pagado_en or ahora,
@@ -170,6 +170,12 @@ async def _revisar(con: sqlite3.Connection, pey: PeyCliente, f: sqlite3.Row,
         return  # el vencimiento se evalúa en la pasada siguiente, con el nuevo vence_en
     if ahora > f["vence_en"] + GRACIA_VENCIMIENTO_SEGUNDOS:
         _vencer(con, f, ahora)
+
+
+async def _transaccion_de(pey: PeyCliente, f: sqlite3.Row) -> Optional[Transaccion]:
+    if f["pey_transaction_id"]:
+        return await pey.consultar(f["pey_transaction_id"])
+    return await pey.buscar_por_clave(f["clave"], f["creado_en"])
 
 
 def _vencer(con: sqlite3.Connection, f: sqlite3.Row, ahora: int) -> None:

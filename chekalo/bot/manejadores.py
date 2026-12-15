@@ -111,7 +111,8 @@ async def _vista(update: Update, con, pedido_id: int, como_tienda: bool = False)
     await enviar(update, *vista(leer_pedido(con, pedido_id), como_tienda))
 
 
-async def _mostrar_cobro(update: Update, con, cobro: c.Cobro, pidio_qr: bool = False) -> None:
+async def _mostrar_cobro(update: Update, con, cobro: c.Cobro, pidio_qr: bool = False,
+                         pidio_push: bool = False) -> None:
     """Único lugar que decide qué ve la tienda de un cobro: la foto del QR o un texto."""
     verificacion, estado = cobro.tipo is c.TipoCobro.VERIFICACION, cobro.estado.value
     f = con.execute("SELECT k.clave, q.imagen FROM cobros k LEFT JOIN cobros_qr q ON q.cobro_id = k.id"
@@ -123,6 +124,8 @@ async def _mostrar_cobro(update: Update, con, cobro: c.Cobro, pidio_qr: bool = F
             return await enviar(update, _rotular(con, cobro.pedido_id, "tienda", textos.QR_VENCIDO))
         folio = con.execute("SELECT folio FROM pedidos WHERE id=?", (cobro.pedido_id,)).fetchone()[0]
         texto = textos.foto_qr(folio, cobro.monto_centavos, quedan, codigo)
+        if pidio_push:
+            texto = f"{textos.QR_VIGENTE}\n\n{texto}"
         await update.effective_chat.send_photo(
             f["imagen"], caption=_rotular(con, cobro.pedido_id, "tienda", texto), parse_mode=ParseMode.HTML)
         return
@@ -130,7 +133,7 @@ async def _mostrar_cobro(update: Update, con, cobro: c.Cobro, pidio_qr: bool = F
     if estado in ("FALLIDO", "VENCIDO"):
         teclado = (teclados.verificar(cobro.tienda_id, "Intentar de nuevo") if verificacion
                    else teclados.cobrar(cobro.pedido_id, "Enviar cobro a mi banco" if pidio_qr else "Intentar de nuevo"))
-    texto = textos.cobro(estado, cobro.monto_centavos, codigo, verificacion)
+    texto = textos.cobro(estado, cobro.monto_centavos, codigo, verificacion, cobro.error_codigo)
     if pidio_qr and estado == "FALLIDO":
         texto = textos.QR_FALLIDO
     elif pidio_qr and estado == "CREADO":  # otro toque lo está creando en este momento
@@ -537,7 +540,7 @@ async def _cobrar(update, context, con, uid, pid, qr=False):
     except c.TiendaSinVerificar as e:
         tienda_id = con.execute("SELECT tienda_id FROM pedidos WHERE id=?", (pid,)).fetchone()[0]
         return await enviar(update, textos.error(e), teclados.verificar(tienda_id))
-    await _mostrar_cobro(update, con, cobro, qr)
+    await _mostrar_cobro(update, con, cobro, pidio_qr=qr, pidio_push=not qr)
 
 
 async def _objetar(update, context, con, uid, pid, v):

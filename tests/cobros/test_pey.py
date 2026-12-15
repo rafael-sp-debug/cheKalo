@@ -244,6 +244,18 @@ async def test_buscar_lanza_error_si_agota_5_paginas():
     assert len(s.peticiones) == 5
 
 
+@pytest.mark.parametrize("estado", ["PAID", "PENDING"])
+async def test_transacciones_de_clave_al_agotar_paginas_solo_devuelve_lo_hallado_si_hay_un_pago(estado):
+    hallada = {**item("B", 1_100, "clave-1"), "status": estado}
+    s = Servidor(lambda p: pagina([item("C", 1_100)] if p.url.params else [hallada], "siguiente"))
+    if estado == "PAID":
+        assert [t.id for t in await s.cliente().transacciones_de_clave("clave-1", 1_000)] == ["B"]
+    else:
+        with pytest.raises(PeyBusquedaAgotada):
+            await s.cliente().transacciones_de_clave("clave-1", 1_000)
+    assert len(s.peticiones) == 5
+
+
 async def test_buscar_propaga_fallo_de_pey():
     with pytest.raises(PeyIncierto):
         await Servidor(error_pey(500, "INTERNAL_SERVER_ERROR")).cliente().buscar_por_clave("c", 1_000)

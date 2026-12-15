@@ -66,6 +66,8 @@ QR_FALLIDO = "No se pudo crear el código QR. Puedes intentarlo otra vez o pedir
 QR_PREPARANDO = "Tu cobro se está preparando. Espera unos segundos. Si no te llega nada, vuelve a tocar el botón."
 QR_VENCIDO = ("Ese código QR ya venció; no lo uses. En unos minutos puedes pedir otro.\n"
               "Si ya lo pagaste, espera: te aviso cuando se confirme.")
+QR_VIGENTE = ("No mandamos el cobro a tu banco porque este código sigue vigente. Paga con él o espera a que venza "
+              "para pedir el cobro en tu banco.")
 QR_ESPERA = "Si prefieres pagar con código QR, podrás pedirlo cuando este cobro venza."
 MAX_FOLIO_FOTO = 60  # el texto de una foto no pasa de 1024 caracteres y el folio del Excel no tiene límite
 FOTO_SIN_PEDIDO = "No sé de qué pedido es la foto. Abre uno con /entregas."
@@ -125,7 +127,7 @@ def pedido(p: dict, rotular: bool = True) -> str:
     for l in p["lineas"]:
         buenas = l["cantidad"] - l["faltante"] - l["danada"]
         detalle = [f"faltaron {l['faltante']}"] if l["faltante"] else []
-        detalle += [f"{l['danada']} dañadas"] if l["danada"] else []
+        detalle += [_danadas(l["danada"])] if l["danada"] else []
         llegaron = f"llegaron {buenas} de {l['cantidad']}" + (f" ({', '.join(detalle)})" if detalle else "")
         monto = importe(l["cantidad"], l["precio_centavos"], l["faltante"], l["danada"])
         renglones.append(f"• {escape(l['articulo'])}: {llegaron} · {pesos(monto)}")
@@ -161,13 +163,17 @@ def foto_qr(folio: str, monto_centavos: int, segundos: int, codigo: str) -> str:
             f"Págalo una sola vez.\n{buscar_codigo(codigo)}")
 
 
-def cobro(estado: str, monto_centavos: int, codigo: str, verificacion: bool = False) -> str:
+def cobro(estado: str, monto_centavos: int, codigo: str, verificacion: bool = False,
+          error_codigo: str | None = None) -> str:
     if estado == "ENVIADO":
         que = "la verificación de $0.01" if verificacion else f"el cobro de {pesos(monto_centavos)}"
         return f"Te mandamos {que}. Apruébalo en la app de tu banco; tienes 6 minutos.\n{buscar_codigo(codigo)}"
     if estado in ("CREADO", "INCIERTO"):
         return ("Estamos confirmando si el cobro salió. Si te llegó, puedes aprobarlo; "
                 f"no te enviaremos otro por ahora.\n{buscar_codigo(codigo)}")
+    if estado == "FALLIDO" and error_codigo == "CREATE_CODI_PN_ERROR":  # Pey lo rechazó, pero pudo salir
+        return ("No pudimos confirmar si el cobro salió. Si te llegó a la app de tu banco, apruébalo y no pidas "
+                f"otro. Si no te llegó, intenta de nuevo en unos minutos.\n{buscar_codigo(codigo)}")
     if estado == "FALLIDO":
         return "No se pudo enviar el cobro."
     if estado == "PAGADO":
@@ -185,7 +191,7 @@ def resumen(r: dict) -> str:
         renglones.append("Lo que más faltó o llegó dañado en los pedidos con movimiento hoy:")
         for i in r["incidencias"]:
             detalle = [f"faltaron {i['faltante']}"] if i["faltante"] else []
-            detalle += [f"{i['danada']} dañadas"] if i["danada"] else []
+            detalle += [_danadas(i["danada"])] if i["danada"] else []
             renglones.append(f"• {escape(i['articulo'])}: {', '.join(detalle)}")
     else:
         renglones.append("Nada faltó ni llegó dañado en los pedidos con movimiento hoy.")
@@ -193,6 +199,10 @@ def resumen(r: dict) -> str:
     if r["es_demo"]:
         return rotulo("proveedor", f"{texto}\n\nSon solo tus pedidos de ejemplo.")
     return texto
+
+
+def _danadas(n: int) -> str:
+    return "1 dañada" if n == 1 else f"{n} dañadas"
 
 
 def _pedidos(n: int) -> str:

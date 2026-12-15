@@ -82,6 +82,42 @@ async def test_con_un_push_vivo_pedir_qr_explica_la_espera(entregado):
     assert e.imagenes(TIENDA) == [] and e.cobros.envios == 1 and _cobros(e) == [("ENVIADO",)]
 
 
+async def test_con_un_qr_vivo_pedir_push_explica_por_que_llega_la_foto(entregado):
+    e = entregado
+    aceptar = e.boton(TIENDA, "aceptar:")
+    await e.tocar(TIENDA, e.boton(TIENDA, "aceptarqr:"))
+    for boton in (aceptar, f"cobrar:{e.pedido()['id']}"):
+        await e.tocar(TIENDA, boton)
+        assert textos.QR_VIGENTE in e.imagenes(TIENDA)[-1][1]
+    await e.escribir(TIENDA, "/pedidos")  # nadie pidió un push: sobra la explicación
+    assert [textos.QR_VIGENTE in t for _, t in e.imagenes(TIENDA)] == [False, True, True, False]
+    assert e.cobros.envios == 0 and _cobros(e) == [("INCIERTO",)]
+
+
+@pytest.mark.parametrize("error,dudoso", [("CREATE_CODI_PN_ERROR", True), ("INVALID_STATE", False)])
+async def test_un_rechazo_dudoso_no_asegura_que_el_cobro_no_salio(entregado, monkeypatch, error, dudoso):
+    e = entregado
+    e.cobros.resultado = c.EstadoCobro.FALLIDO
+    real = e.cobros.cobrar_pedido
+
+    async def con_error(pedido_id, solicitado_por):
+        return dataclasses.replace(await real(pedido_id, solicitado_por), error_codigo=error)
+
+    monkeypatch.setattr(e.cobros, "cobrar_pedido", con_error)
+    await e.tocar(TIENDA, e.boton(TIENDA, "aceptar:"))
+    texto = e.ultimo(TIENDA)
+    assert ("No se pudo enviar el cobro." in texto) is not dudoso
+    assert ("Si te llegó a la app de tu banco, apruébalo" in texto and e.codigo() in texto) is dudoso
+    assert e.boton(TIENDA, "cobrar:") and e.boton(TIENDA, "qr:")
+
+
+def test_una_pieza_danada_va_en_singular():
+    linea = {"articulo": "Agua", "cantidad": 5, "precio_centavos": 100, "faltante": 0}
+    for n, esperado in ((1, "(1 dañada)"), (2, "(2 dañadas)")):
+        p = {"folio": "A-1", "tienda": "Lupita", "lineas": [{**linea, "danada": n}], "total": 1, "objecion": None}
+        assert esperado in textos.pedido(p)
+
+
 async def test_un_qr_pasado_de_hora_no_se_manda(entregado):
     e = entregado
     await e.tocar(TIENDA, e.boton(TIENDA, "aceptarqr:"))
@@ -145,7 +181,7 @@ async def test_el_codigo_del_chat_es_el_del_concepto(entregado, boton):
 
 def test_el_texto_de_la_foto_cabe_y_escapa_el_folio():
     for folio in ("DEMO-9999999999-10", "<b>&" * 200):
-        texto = textos.rotulo("tienda", textos.foto_qr(folio, 100_000_000, 360, "7F3A"))
+        texto = textos.rotulo("tienda", f"{textos.QR_VIGENTE}\n\n" + textos.foto_qr(folio, 100_000_000, 360, "7F3A"))
         assert len(texto) <= 1024
     assert "&lt;b&gt;&amp;" in texto and "<b>&" not in texto
     assert "menos de 1 minuto" in textos.foto_qr("A-1", 1, 59, "7F3A")
@@ -219,7 +255,7 @@ async def test_resumen_de_la_demo_en_el_chat(escena):
     texto = e.ultimo(JURADO)
     assert texto.startswith("<b>Como proveedor</b>\n") and "solo tus pedidos de ejemplo" in texto
     assert "$0.16 (1 pedido)" in texto
-    assert "• Refresco: faltaron 2\n• Galletas: 1 dañadas" in texto
+    assert "• Refresco: faltaron 2\n• Galletas: 1 dañada\n" in texto
     await e.escribir(OTRO, "/resumen")
     assert "$0.16" not in e.ultimo(OTRO) and "Refresco" not in e.ultimo(OTRO)
 

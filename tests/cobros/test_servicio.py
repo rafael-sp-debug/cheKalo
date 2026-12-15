@@ -242,13 +242,25 @@ async def test_cuarta_verificacion_en_24_horas_excede_el_limite_sin_post(ruta_bd
     s = sembrar_pedido(ruta_bd, "ACEPTADO")
     _sin_verificar(con, s)
     pey = PeyFalso()
-    pey.fallo_envio = PeyRechazo("no", tipo="INVALID_REQUEST")
     svc = servicio(ruta_bd, pey)
     for _ in range(3):
-        await svc.verificar_tienda(s.tienda_id, s.usuario_id)
+        vencer(con, (await svc.verificar_tienda(s.tienda_id, s.usuario_id)).id)
     with pytest.raises(c.LimiteExcedido) as e:
         await svc.verificar_tienda(s.tienda_id, s.usuario_id)
     assert len(pey.posts) == 3 and e.value.reintentar_en == 24 * 3600
+
+
+async def test_verificaciones_rechazadas_no_cuentan_para_el_limite_pero_si_para_el_tope_total(ruta_bd, con):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO")
+    _sin_verificar(con, s)
+    pey = PeyFalso()
+    pey.fallo_envio = PeyRechazo("no", tipo="INVALID_REQUEST")
+    svc = servicio(ruta_bd, pey)
+    for _ in range(10):
+        assert (await svc.verificar_tienda(s.tienda_id, s.usuario_id)).estado == c.EstadoCobro.FALLIDO
+    with pytest.raises(c.LimiteExcedido, match="totales"):
+        await svc.verificar_tienda(s.tienda_id, s.usuario_id)
+    assert len(pey.posts) == 10
 
 
 async def test_pago_durante_el_post_seguido_de_timeout_o_rechazo_sigue_pagado(ruta_bd, con):
@@ -620,7 +632,7 @@ class ServidorPey:
         self.ruta_bd = ruta_bd
         self.posts, self.gets, self.txs = [], [], []
         self.falla_push = self.falla_qr = None
-        self.lista_qr_404 = False
+        self.lista_qr_404 = None  # tipo del error, si la lista del QR responde 404
         self.cliente = PeyCliente("llave", "produccion", transporte=httpx.MockTransport(self._atender))
 
     async def _atender(self, peticion):
@@ -648,7 +660,7 @@ class ServidorPey:
         self.gets.append(ruta)
         if ruta.startswith("/transaction/codi/qr/"):
             if self.lista_qr_404:
-                return error_http(404, "NOT_FOUND")
+                return error_http(404, self.lista_qr_404)
             txs = [t for t in self.txs if t["qr"] == ruta.rsplit("/", 1)[1]]
             return httpx.Response(200, json={"items": txs, "nextToken": None})
         if ruta == "/transaction/api-key":
@@ -930,3 +942,73 @@ async def test_el_registro_no_lleva_la_imagen_ni_la_cadena_del_qr_ni_la_clabe(ru
     assert fila(con, cobro.id)["estado"] == "PAGADO" and caplog.records
     for secreto in (IMAGEN, "datos-del-png", "cadena-secreta", CLABE):
         assert secreto not in caplog.text
+
+
+@pytest.mark.parametrize("revisar,ahora", [(una_pasada, AHORA + 390 + 120), (revisar_vencidos, AHORA + 86_399)])
+async def test_create_codi_pn_error_pagado_sin_webhook_lo_registra_el_conciliador(ruta_bd, con, revisar, ahora):
+    s, pey, cobro = await _push_con_rechazo_dudoso(ruta_bd)
+    pey.agregar("TX-1", fila(con, cobro.id)["clave"])
+    for _ in range(2):
+        await revisar(ruta_bd, pey.cliente, lambda: ahora)
+    assert (fila(con, cobro.id)["estado"], fila(con, cobro.id)["pey_transaction_id"]) == ("PAGADO", "TX-1")
+    assert con.execute("SELECT estado FROM pedidos WHERE id=?", (s.pedido_id,)).fetchone()[0] == "PAGADO"
+    assert avisos(con) == [("COBRO_PAGADO", {"tardio": False, "no_aprobar_otro": False})]
+
+
+async def test_otro_rechazo_no_se_consulta_y_el_dudoso_sin_pagar_sigue_fallido(ruta_bd, con):
+    s, pey, dudoso = await _push_con_rechazo_dudoso(ruta_bd)
+    pey.agregar("TX-1", fila(con, dudoso.id)["clave"], estado="PENDING")
+    await una_pasada(ruta_bd, pey.cliente, lambda: AHORA + 10)
+    assert pey.gets == ["/transaction/api-key"]
+    await una_pasada(ruta_bd, pey.cliente, lambda: AHORA + 390 + 121)
+    assert len(pey.gets) == 1 and fila(con, dudoso.id)["estado"] == "FALLIDO" and avisos(con) == []
+    con.execute("UPDATE cobros SET error_codigo='INVALID_STATE'")
+    await una_pasada(ruta_bd, pey.cliente, lambda: AHORA + 10)
+    await revisar_vencidos(ruta_bd, pey.cliente, lambda: AHORA + 3600)
+    assert len(pey.gets) == 1
+
+
+async def test_push_dudoso_y_qr_pagados_los_dos_emiten_un_solo_pago_duplicado(ruta_bd, con):
+    s, pey, push = await _push_con_rechazo_dudoso(ruta_bd)
+    # Pey todavía no muestra el push cuando la tienda pide el QR.
+    qr = await servicio(ruta_bd, pey.cliente).cobrar_con_qr(s.pedido_id, s.usuario_id)
+    pey.agregar("TX-P", fila(con, push.id)["clave"])
+    pey.agregar("TX-Q", fila(con, qr.id)["clave"], qr="QR2")
+    for segundos in (60, 120):
+        await una_pasada(ruta_bd, pey.cliente, lambda: AHORA + segundos)
+    await revisar_vencidos(ruta_bd, pey.cliente, lambda: AHORA + 3600)
+    assert [fila(con, i)["estado"] for i in (push.id, qr.id)] == ["PAGADO", "PAGADO"]
+    assert [tipo for tipo, _ in avisos(con)] == ["COBRO_PAGADO", "PAGO_DUPLICADO"]
+
+
+async def _qr_con_lista_404(ruta_bd, con, tipo="NOT_FOUND"):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO", total_centavos=19)
+    pey = ServidorPey(ruta_bd)
+    pey.lista_qr_404 = tipo
+    cobro = await servicio(ruta_bd, pey.cliente).cobrar_con_qr(s.pedido_id, s.usuario_id)
+    return pey, cobro, fila(con, cobro.id)["clave"]
+
+
+async def test_con_404_en_la_lista_del_qr_se_ven_los_dos_pagos(ruta_bd, con):
+    pey, cobro, clave = await _qr_con_lista_404(ruta_bd, con)
+    pey.agregar("TX-1", clave, pagado_en=AHORA + 5)
+    pey.agregar("TX-2", clave, pagado_en=AHORA + 9)
+    for segundos in (60, 120):
+        await una_pasada(ruta_bd, pey.cliente, lambda: AHORA + segundos)
+    assert fila(con, cobro.id)["pey_transaction_id"] == "TX-1"
+    assert avisos(con) == [("COBRO_PAGADO", {"tardio": False, "no_aprobar_otro": False}),
+                           ("PAGO_DUPLICADO", {"monto_centavos": 19, "transaccion": "TX-2"})]
+
+
+async def test_con_404_en_la_lista_del_qr_una_pendiente_mas_nueva_no_tapa_el_pago(ruta_bd, con):
+    pey, cobro, clave = await _qr_con_lista_404(ruta_bd, con)
+    pey.agregar("TX-1", clave)
+    pey.agregar("TX-2", clave, estado="PENDING")
+    await una_pasada(ruta_bd, pey.cliente, lambda: AHORA + 60)
+    assert (fila(con, cobro.id)["estado"], fila(con, cobro.id)["pey_transaction_id"]) == ("PAGADO", "TX-1")
+
+
+async def test_un_404_con_otro_tipo_no_deja_el_qr_vivo_para_siempre(ruta_bd, con):
+    pey, cobro, _ = await _qr_con_lista_404(ruta_bd, con, "QR_NOT_FOUND")
+    await una_pasada(ruta_bd, pey.cliente, lambda: AHORA + 360 + 121)
+    assert fila(con, cobro.id)["estado"] == "VENCIDO"
