@@ -359,8 +359,8 @@ tbody th { font-weight: 600; }
 .viaje { display: grid; gap: var(--e-6); margin-top: var(--e-6); align-items: center; }
 .viaje-escena { display: block; width: 100%; max-width: 35rem; margin-inline: auto; }
 .viaje-escena text { text-anchor: middle; font-family: var(--sans); font-weight: 700; }
-.v-camino { fill: none; stroke: var(--claro-borde); stroke-width: 1.5; stroke-dasharray: 2 6; stroke-linecap: round; opacity: .7; }
-.v-camino-dinero { stroke: var(--ambar-claro); stroke-width: 2.5; opacity: 1; }
+.v-camino { fill: none; stroke: var(--ambar-claro); stroke-width: 2; stroke-dasharray: 1 7; stroke-linecap: round; }
+.v-destello { fill: var(--foco-claro); }
 .v-piso { stroke: var(--claro-borde); stroke-width: 2; }
 .v-caja { fill: var(--verde); stroke: var(--claro-borde); stroke-width: 1.5; transition: fill var(--dur-normal) var(--curva), stroke var(--dur-normal) var(--curva); }
 .v-activa { fill: var(--p-acento); stroke: var(--ambar-claro); stroke-width: 3; }
@@ -387,19 +387,30 @@ tbody th { font-weight: 600; }
 .v-nota-raya { fill: none; stroke: var(--p-borde); stroke-width: 2; stroke-linecap: round; }
 .v-moneda { fill: var(--ambar-claro); stroke: var(--noche); stroke-width: 2; }
 .v-moneda-aro { fill: none; stroke: var(--carton-hondo); stroke-width: 1.5; }
-.v-peso { fill: var(--p-tinta); font-size: 19px; }
+.v-peso { fill: var(--p-tinta); }
 .explica { background: var(--superficie); border-radius: var(--r-md); padding: var(--e-4); min-height: 15.5rem; display: flex; flex-direction: column; }
 .explica h3 { font-size: 1.5rem; margin-bottom: var(--e-2); }
 .explica-rol { font-family: var(--mono); font-size: .8125rem; color: var(--tenue); margin-bottom: 2px; }
 .viaje-dinero { margin: auto 0 0; padding-top: var(--e-3); border-top: 1px solid var(--linea); }
 .viaje-dinero span { display: block; font-size: .875rem; color: var(--tenue); }
-.viaje-pasos { list-style: none; display: flex; justify-content: space-between; margin: var(--e-4) 0; padding: 0; }
-.viaje-pasos button {
-  width: 44px; height: 44px; padding: 0; font: 700 1rem var(--mono); color: var(--tinta); background: transparent;
-  border: 1px solid var(--borde-control); border-radius: 50%; cursor: pointer; transition: background-color var(--dur-rapida) var(--curva);
+.viaje-pasos { list-style: none; display: grid; grid-template-columns: repeat(7, 1fr); margin: var(--e-4) 0; padding: 0; }
+.viaje-pasos li { position: relative; display: grid; justify-items: center; }
+/* Barra entre un número y el siguiente: el riel (before) y lo avanzado (after). */
+.viaje-pasos li:not(:last-child)::before, .viaje-pasos li:not(:last-child)::after {
+  content: ""; position: absolute; top: calc(50% - 2px); left: calc(50% + 1rem); width: calc(100% - 2rem); height: 4px; background: var(--claro-linea);
 }
-.viaje-pasos button:hover { background: var(--velo); }
-.viaje-pasos [aria-current] { background: var(--ambar-claro); border-color: var(--ambar-claro); color: var(--p-tinta); }
+.viaje-pasos li:not(:last-child)::after { background: var(--ambar-claro); transform: scaleX(0); transform-origin: left; transition: transform var(--dur-normal) var(--curva); }
+.viaje-pasos li[data-hecho]::after { transform: scaleX(1); }
+.viaje-pasos li[data-cargando]::after { animation: llenar var(--ms-paso) linear forwards; }
+@keyframes llenar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.viaje-pasos button { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; background: none; border: 0; color: var(--tinta); cursor: pointer; }
+.viaje-pasos span {
+  width: 2rem; height: 2rem; display: grid; place-items: center; font: 700 1rem/1 var(--mono); border: 2px solid var(--borde-control); border-radius: 50%;
+  transition: background-color var(--dur-normal) var(--curva), border-color var(--dur-normal) var(--curva), box-shadow var(--dur-normal) var(--curva);
+}
+.viaje-pasos button:hover span { background: var(--velo); }
+.viaje-pasos [data-hecho] span { border-color: var(--ambar-claro); color: var(--ambar-claro); }
+.viaje-pasos [aria-current] span, .viaje-pasos [aria-current]:hover span { background: var(--ambar-claro); border-color: var(--ambar-claro); color: var(--p-tinta); box-shadow: 0 0 0 4px rgb(232 177 94 / .25); }
 .viaje-controles { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: var(--e-2); }
 .viaje-controles .boton { padding-inline: var(--e-2); background: transparent; color: var(--tinta); border-color: var(--borde-control); }
 .viaje-controles .boton:hover:not(:disabled) { background: var(--velo); }
