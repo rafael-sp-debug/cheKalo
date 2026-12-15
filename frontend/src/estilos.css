@@ -393,24 +393,23 @@ tbody th { font-weight: 600; }
 .explica-rol { font-family: var(--mono); font-size: .8125rem; color: var(--tenue); margin-bottom: 2px; }
 .viaje-dinero { margin: auto 0 0; padding-top: var(--e-3); border-top: 1px solid var(--linea); }
 .viaje-dinero span { display: block; font-size: .875rem; color: var(--tenue); }
-.viaje-pasos { list-style: none; display: grid; grid-template-columns: repeat(7, 1fr); margin: var(--e-4) 0; padding: 0; }
-.viaje-pasos li { position: relative; display: grid; justify-items: center; }
-/* Barra entre un número y el siguiente: el riel (before) y lo avanzado (after). */
-.viaje-pasos li:not(:last-child)::before, .viaje-pasos li:not(:last-child)::after {
-  content: ""; position: absolute; top: calc(50% - 2px); left: calc(50% + 1rem); width: calc(100% - 2rem); height: 4px; background: var(--claro-linea);
+.viaje-pasos { --dur-barra: 900ms; position: relative; list-style: none; display: grid; grid-template-columns: repeat(7, 1fr); margin: var(--e-4) 0; padding: 0; }
+.viaje-pasos li { position: relative; z-index: 1; display: grid; justify-items: center; }
+/* Una sola barra detrás de los números: el riel (before) y lo avanzado (after), que se desliza hasta el paso actual. */
+.viaje-pasos::before, .viaje-pasos::after {
+  content: ""; position: absolute; top: calc(50% - 2px); left: calc(100% / 14); right: calc(100% / 14); height: 4px; border-radius: 2px; background: var(--claro-linea);
 }
-.viaje-pasos li:not(:last-child)::after { background: var(--ambar-claro); transform: scaleX(0); transform-origin: left; transition: transform var(--dur-normal) var(--curva); }
-.viaje-pasos li[data-hecho]::after { transform: scaleX(1); }
-.viaje-pasos li[data-cargando]::after { animation: llenar var(--ms-paso) linear forwards; }
-@keyframes llenar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.viaje-pasos::after { background: var(--ambar-claro); transform: scaleX(var(--avance)); transform-origin: left; transition: transform var(--dur-barra) cubic-bezier(.65, 0, .35, 1); }
 .viaje-pasos button { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; background: none; border: 0; color: var(--tinta); cursor: pointer; }
 .viaje-pasos span {
-  width: 2rem; height: 2rem; display: grid; place-items: center; font: 700 1rem/1 var(--mono); border: 2px solid var(--borde-control); border-radius: 50%;
-  transition: background-color var(--dur-normal) var(--curva), border-color var(--dur-normal) var(--curva), box-shadow var(--dur-normal) var(--curva);
+  width: 2rem; height: 2rem; display: grid; place-items: center; font: 700 1rem/1 var(--mono); background: var(--noche); border: 2px solid var(--borde-control); border-radius: 50%;
+  transition: color var(--dur-normal) var(--curva), background-color var(--dur-normal) var(--curva), border-color var(--dur-normal) var(--curva), box-shadow var(--dur-normal) var(--curva);
 }
-.viaje-pasos button:hover span { background: var(--velo); }
+.viaje-pasos button:hover span { background: linear-gradient(var(--velo), var(--velo)) var(--noche); }
 .viaje-pasos [data-hecho] span { border-color: var(--ambar-claro); color: var(--ambar-claro); }
 .viaje-pasos [aria-current] span, .viaje-pasos [aria-current]:hover span { background: var(--ambar-claro); border-color: var(--ambar-claro); color: var(--p-tinta); box-shadow: 0 0 0 4px rgb(232 177 94 / .25); }
+/* El número se enciende cuando la barra le llega. */
+.viaje-pasos [aria-current] span { transition-delay: calc(var(--dur-barra) * .7); }
 .viaje-controles { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: var(--e-2); }
 .viaje-controles .boton { padding-inline: var(--e-2); background: transparent; color: var(--tinta); border-color: var(--borde-control); }
 .viaje-controles .boton:hover:not(:disabled) { background: var(--velo); }

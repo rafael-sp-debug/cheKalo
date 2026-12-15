@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { m, useInView, useReducedMotion } from "motion/react";
-import { duracion } from "../lib/movimiento";
+import { AnimatePresence, m, useInView, useReducedMotion } from "motion/react";
+import { curva, duracion } from "../lib/movimiento";
 
 type Punto = readonly [number, number];
 /** Curva de un punto a otro, jalada hacia el del centro. */
@@ -60,6 +60,9 @@ function puntos([a, c, b]: Ruta, ritmo: (t: number) => number) {
   const eje = (k: 0 | 1) => ts.map((t) => (1 - t) ** 2 * a[k] + 2 * t * (1 - t) * c[k] + t * t * b[k]);
   return { x: eje(0), y: eje(1) };
 }
+// El camino se dibuja y lo que viaja sale cuando ya va adelantado.
+const DIBUJO = 1.1;
+const SALIDA = 0.5;
 const trazo = ([a, c, b]: Ruta) => `M${a}Q${c} ${b}`;
 
 function Moneda({ r = 13 }: { r?: number }) {
@@ -96,10 +99,22 @@ function Escena({ paso }: { paso: number }) {
   const viajando = paso === PASO_DINERO && !reducido;
   return (
     <svg className="viaje-escena" viewBox="0 16 400 266" aria-hidden="true">
-      {rutas.map((ruta, i) => (
-        <m.path key={`${paso}-${i}`} d={trazo(ruta)} className="v-camino"
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: duracion.normal }} />
-      ))}
+      {/* La máscara se va trazando y descubre los puntos desde el origen hasta el destino */}
+      <AnimatePresence>
+        {rutas.map((ruta, i) => {
+          const id = `camino-${paso}-${i}`;
+          return (
+            <m.g key={id} exit={{ opacity: 0 }} transition={{ duration: duracion.normal }}>
+              <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="400" height="290">
+                <m.path d={trazo(ruta)} fill="none" stroke="#fff" strokeWidth="10"
+                  initial={{ pathLength: reducido ? 1 : 0 }} animate={{ pathLength: 1 }}
+                  transition={{ duration: DIBUJO, ease: "easeInOut" }} />
+              </mask>
+              <path d={trazo(ruta)} className="v-camino" mask={`url(#${id})`} />
+            </m.g>
+          );
+        })}
+      </AnimatePresence>
 
       {([["cheKalo", 95, paso === 1 || paso === 5], ["Pey · CoDi", 305, paso === 2]] as const).map(([nombre, x, activo]) => (
         <g key={nombre}>
@@ -165,11 +180,14 @@ function Escena({ paso }: { paso: number }) {
       <Telefono x={230}>{pagado ? <Palomita /> : <rect x="8" y="16" width="22" height="10" rx="3" className="v-globo" />}</Telefono>
 
       {/* Lo que viaja: la nota del cobro o el aviso de pago */}
+      <AnimatePresence>
       {rutas.map((ruta, i) => {
         const fin = { x: ruta[2][0], y: ruta[2][1] };
         return (
           <m.g key={`${paso}-${i}`} initial={reducido ? fin : { x: ruta[0][0], y: ruta[0][1] }}
-            animate={reducido ? fin : puntos(ruta, suavizar)} transition={{ duration: 1.6, ease: "linear", delay: 0.3 }}>
+            animate={reducido ? fin : puntos(ruta, suavizar)} transition={{ duration: 1.8, ease: "linear", delay: SALIDA }}
+            exit={{ opacity: 0, transition: { duration: duracion.normal } }}>
+            <m.g initial={{ scale: reducido ? 1 : 0 }} animate={{ scale: 1 }} transition={{ duration: duracion.normal, ease: curva.suave }}>
             {lleva === "nota" ? (
               <>
                 <path d="M-12-15h24v30l-4-3-4 3-4-3-4 3-4-3-4 3z" className="v-nota" />
@@ -181,9 +199,11 @@ function Escena({ paso }: { paso: number }) {
                 <path d="M-14-9L0 3 14-9" className="v-nota-raya" />
               </>
             )}
+            </m.g>
           </m.g>
         );
       })}
+      </AnimatePresence>
 
       {/* Esta moneda marca de quién es el dinero; aparece con el proveedor cuando cae la última */}
       <g transform={`translate(${paso >= PASO_DINERO ? 337 : 63} 148)`}>
@@ -231,9 +251,9 @@ export function Viaje() {
           <p>{texto}</p>
           <p className="viaje-dinero"><span>¿Dónde está el dinero?</span> <strong>{dinero}</strong></p>
         </div>
-        <ol className="viaje-pasos" aria-label="Pasos del cobro" style={{ "--ms-paso": `${MS_POR_PASO}ms` } as React.CSSProperties}>
+        <ol className="viaje-pasos" aria-label="Pasos del cobro" style={{ "--avance": paso / ULTIMO } as React.CSSProperties}>
           {PASOS.map((p, i) => (
-            <li key={p.nombre} data-hecho={i < paso || undefined} data-cargando={(i === paso && andando && visible) || undefined}>
+            <li key={p.nombre} data-hecho={i < paso || undefined}>
               <button type="button" aria-label={`Paso ${i + 1}: ${p.nombre}`} aria-current={i === paso ? "step" : undefined} onClick={() => ir(i)}>
                 <span>{i + 1}</span>
               </button>
