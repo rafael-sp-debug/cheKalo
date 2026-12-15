@@ -41,7 +41,7 @@ describe("Recorrido", () => {
     fijarVisibilidadPorDefecto(false);
     render(<Recorrido />);
     expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(6);
-    expect(screen.getByText("Faltó 1 refresco ×2")).toBeInTheDocument();
+    expect(screen.getByText("Faltaron 2 refrescos y una galleta rota")).toBeInTheDocument();
   });
 
   it("el total no baja hasta que el paso 4 se ve, y con precios reales llega a $2,250", async () => {
@@ -100,10 +100,10 @@ describe("Recorrido", () => {
     fijarVisibilidadPorDefecto(false);
     render(<Recorrido />);
     expect(screen.getAllByRole("list", { name: "Pasos del recorrido" })).toHaveLength(1);
-    expect(screen.queryAllByText("Faltó 1 refresco ×2")).toHaveLength(0);
+    expect(screen.queryAllByText("Faltaron 2 refrescos y una galleta rota")).toHaveLength(0);
 
     act(() => fijarVisible(bloque(2), true));
-    expect(screen.getAllByText("Faltó 1 refresco ×2")).toHaveLength(1);
+    expect(screen.getAllByText("Faltaron 2 refrescos y una galleta rota")).toHaveLength(1);
     expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(6);
     expect(aviso()).toHaveTextContent("Paso 2 de 6");
   });

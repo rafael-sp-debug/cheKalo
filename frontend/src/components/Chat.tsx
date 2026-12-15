@@ -23,7 +23,7 @@ function mensajes(e: Ejemplo): Mensaje[] {
       total: `Total: ${dinero(totalPedido(e))}`,
       botones: ["Entrega completa", "Hubo un problema"],
     },
-    { de: "repartidor", etapa: 2, lineas: ["Hubo un problema"], botones: ["Faltó 1 refresco ×2", "Dañado 1 galleta"] },
+    { de: "repartidor", etapa: 2, lineas: ["Faltaron 2 refrescos y una galleta rota"] },
     {
       de: "bot", etapa: 2,
       lineas: ["Así queda:", ...cambios.map((l) => `${l.nombre} ${l.pedido} → ${l.entregado}`)],
