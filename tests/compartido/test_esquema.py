@@ -113,3 +113,39 @@ def test_folio_vivo_no_se_repite_y_el_de_un_cancelado_se_reutiliza(ruta_bd, con)
     with pytest.raises(sqlite3.IntegrityError):
         pedido_con_folio(con, s, folio)  # y el nuevo, vivo, lo vuelve a ocupar
     assert nuevo != s.pedido_id
+
+
+def test_una_base_anterior_gana_las_tablas_del_qr_sin_perder_datos(ruta_bd, con):
+    s = sembrar_pedido(ruta_bd, "PAGADO")
+
+    def datos():
+        return ([tuple(f) for f in con.execute("SELECT * FROM pedidos")],
+                [tuple(f) for f in con.execute("SELECT * FROM cobros")])
+
+    antes = datos()
+    assert antes[0] and antes[1]
+    with transaccion(con):
+        con.execute("DROP TABLE cobros_qr")
+        con.execute("DROP TABLE cobros_rastreo")
+    preparar(ruta_bd)
+    tablas = {f[0] for f in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"cobros_qr", "cobros_rastreo"} <= tablas
+    assert datos() == antes
+    assert s.pedido_id == antes[0][0][0]
+
+
+def test_un_qr_necesita_su_cobro_y_no_se_repite(ruta_bd, con):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO")
+    insertar = "INSERT INTO cobros_qr (cobro_id, qr_id, imagen) VALUES (?,?,?)"
+    with transaccion(con):
+        cobro(con, s, "a", 1, "VENCIDO")
+        cobro(con, s, "b", 2, "INCIERTO")
+    a, b = [f[0] for f in con.execute("SELECT id FROM cobros ORDER BY id")]
+    with transaccion(con):
+        con.execute(insertar, (a, "qr-1", b"png"))
+    with pytest.raises(sqlite3.IntegrityError):
+        with transaccion(con):
+            con.execute(insertar, (9999, "qr-2", b"png"))
+    with pytest.raises(sqlite3.IntegrityError):
+        with transaccion(con):
+            con.execute(insertar, (b, "qr-1", b"png"))

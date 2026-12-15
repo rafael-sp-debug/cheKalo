@@ -179,3 +179,16 @@ BEGIN SELECT RAISE(ABORT, 'pedido ya pagado'); END;
 CREATE TRIGGER IF NOT EXISTS tr_cobro_pagado_final BEFORE UPDATE OF estado ON cobros
 WHEN OLD.estado = 'PAGADO' AND NEW.estado <> 'PAGADO'
 BEGIN SELECT RAISE(ABORT, 'cobro ya pagado'); END;
+
+-- Un cobro por QR: mientras se puede pagar está INCIERTO, porque su transacción nace al pagarse.
+CREATE TABLE IF NOT EXISTS cobros_qr (
+  cobro_id             INTEGER PRIMARY KEY REFERENCES cobros(id),
+  qr_id                TEXT NOT NULL UNIQUE CHECK (length(qr_id) > 0),
+  imagen               BLOB NOT NULL
+) STRICT;
+
+-- Clave de rastreo del pago, si Pey la dio. Sale en el comprobante.
+CREATE TABLE IF NOT EXISTS cobros_rastreo (
+  cobro_id             INTEGER PRIMARY KEY REFERENCES cobros(id),
+  clave_rastreo        TEXT NOT NULL CHECK (length(clave_rastreo) > 0)
+) STRICT;
