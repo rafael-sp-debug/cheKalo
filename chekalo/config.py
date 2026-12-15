@@ -112,8 +112,18 @@ class _TaparSecretos(logging.Filter):
             texto = texto.replace(secreto, "***")
         return texto
 
+    def _tapar_valor(self, valor):
+        """Igual que llegó, salvo que su texto contenga un secreto: el formateador de accesos
+        de uvicorn desempaca `record.args` y falla si se los quitan."""
+        texto = str(valor)
+        return self._tapar(texto) if any(s in texto for s in self.secretos) else valor
+
     def filter(self, record: logging.LogRecord) -> bool:
-        record.msg, record.args = self._tapar(record.getMessage()), None
+        record.msg = self._tapar_valor(record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(self._tapar_valor(a) for a in record.args)
+        elif isinstance(record.args, dict):  # logging acepta un solo dict como argumentos
+            record.args = {k: self._tapar_valor(v) for k, v in record.args.items()}
         if record.exc_info and not record.exc_text:
             record.exc_text = logging.Formatter().formatException(record.exc_info)
         if record.exc_text:

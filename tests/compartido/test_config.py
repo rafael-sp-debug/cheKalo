@@ -82,3 +82,32 @@ def test_el_registro_tapa_los_secretos_en_mensaje_y_traza():
     assert token not in texto
     assert texto.count("***") >= 2 and "RuntimeError" in texto
     assert "texto corto normal" in texto
+
+
+def test_el_registro_de_accesos_de_uvicorn_sigue_funcionando():
+    """El formateador de accesos desempaca record.args; antes cada petición dejaba un TypeError."""
+    import io
+    import logging
+    from uvicorn.logging import AccessFormatter
+    from chekalo.config import configurar_registro
+    token = "123456789:AAsecreto_del_bot_0123456789abcdefghi"
+    salida, errores = io.StringIO(), []
+    accesos = logging.getLogger("uvicorn.access")
+    manejador = logging.StreamHandler(salida)
+    manejador.setFormatter(AccessFormatter('%(client_addr)s - "%(request_line)s" %(status_code)s',
+                                           use_colors=False))
+    manejador.handleError = errores.append  # logging se traga el error; aquí se anota
+    accesos.addHandler(manejador)
+    nivel = accesos.level
+    accesos.setLevel(logging.INFO)  # como lo deja uvicorn al arrancar
+    try:
+        configurar_registro((token,))
+        accesos.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:5000", "GET", "/salud", "1.1", 200)
+        accesos.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:5000", "GET", f"/bot{token}/getMe", "1.1", 404)
+    finally:
+        accesos.removeHandler(manejador)
+        accesos.setLevel(nivel)
+    lineas = salida.getvalue().splitlines()
+    assert errores == []
+    assert lineas[0] == '127.0.0.1:5000 - "GET /salud HTTP/1.1" 200 OK'
+    assert token not in lineas[1] and "/bot***/getMe" in lineas[1]
