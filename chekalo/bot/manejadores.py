@@ -32,7 +32,7 @@ ACCIONES_DE_PEDIDO = ("abrir", "completa", "problema", "falta", "dano", "reinici
 ACCIONES_DE_TIENDA = ("aceptar", "aceptarqr", "cobrar", "qr", "objetar", "pedirfalta", "calentrega",
                       "estentrega", "comentrega")
 # Cuántos números lleva cada botón que no es de un pedido: con otra cantidad no hace nada.
-NUMEROS_DE_HISTORIAL = {"recibido": 0, "tiendas": 0, "pide": 1}
+NUMEROS_DE_HISTORIAL = {"recibido": 0, "tiendas": 0, "pide": 1, "preguntar": 1, "otrosi": 1, "otrono": 1}
 VIGENCIA_COMENTARIO_S = 900
 MAX_ERRORES_EXCEL = 30  # un mensaje de Telegram no pasa de 4096 caracteres
 
@@ -240,7 +240,9 @@ async def _iniciar_demo(update, con, uid) -> None:
     huerfano = con.execute(
         "SELECT p.id FROM pedidos p JOIN proveedores pr ON pr.id = p.proveedor_id WHERE pr.es_demo=1"
         " AND p.repartidor_id=? AND p.estado='PENDIENTE' AND p.id NOT IN"
-        " (SELECT pedido_nuevo_id FROM pedidos_faltantes) ORDER BY p.id LIMIT 1", (uid,)).fetchone()
+        " (SELECT pedido_nuevo_id FROM pedidos_faltantes) AND p.id NOT IN"
+        " (SELECT pedido_nuevo_id FROM recordatorios WHERE pedido_nuevo_id IS NOT NULL)"
+        " ORDER BY p.id LIMIT 1", (uid,)).fetchone()
     pedido_id = huerfano[0] if huerfano else pedido_demo.crear_pedido_demo(con, uid)
     servicio.abrir_entrega(con, pedido_id, uid)
     _contexto(con, uid, pedido_id, "AJUSTE")
@@ -665,7 +667,32 @@ async def _pide(update, context, con, uid, tienda_id):
     if not piezas:
         sin = textos.sin_piezas(tienda["nombre"])
         return await enviar(update, textos.rotulo("proveedor", sin) if tienda["es_demo"] else sin)
-    await enviar(update, textos.detalle_tienda(tienda, historial.ultimo_pedido(con, tienda_id, uid), ahora, piezas))
+    await enviar(update, textos.detalle_tienda(tienda, historial.ultimo_pedido(con, tienda_id, uid), ahora, piezas),
+                 teclados.preguntar(tienda_id))
+
+
+async def _preguntar(update, context, con, uid, tienda_id):
+    resultado = servicio.preguntar(con, tienda_id, uid, context.bot_data["cfg"].monto_maximo_centavos)
+    tienda = historial.exigir_tienda_de(con, tienda_id, uid)
+    await enviar(update, {
+        "ENVIADO": textos.pregunta_enviada, "ESPERA": textos.pregunta_en_espera,
+        "SIN_PIEZAS": textos.pregunta_sin_piezas,
+        "SIN_BOT": lambda t: textos.pregunta_sin_bot(t, _enlace(context, "tienda"))}[resultado](tienda))
+
+
+async def _contestar(update, context, con, uid, recordatorio_id, quiere):
+    resultado, nuevo = servicio.contestar(con, recordatorio_id, uid, quiere)
+    r = servicio.leer_recordatorio(con, recordatorio_id)
+    if nuevo is not None:
+        p = leer_pedido(con, nuevo)
+        texto = _rotular(con, nuevo, "tienda", textos.recordatorio_si(p) if resultado == "SI"
+                         else textos.recordatorio_ya_si(p))
+    else:
+        texto = {"NO": textos.RECORDATORIO_NO, "YA_NO": textos.RECORDATORIO_YA_NO,
+                 "VENCIDO": textos.RECORDATORIO_VENCIDO}[resultado]
+        texto = textos.rotulo("tienda", texto) if r["es_demo"] else texto
+    # La primera respuesta quita los botones de la pregunta; una repetida va aparte para no borrar la confirmación.
+    await (_editar if resultado in ("SI", "NO", "VENCIDO") else enviar)(update, texto)
 
 
 async def _cancelar(update, context, con, uid, pid):
@@ -685,7 +712,8 @@ ACCIONES = {
     "esttienda": functools.partial(_estrellas, lado="PROVEEDOR"),
     "comentrega": functools.partial(_pedir_comentario, lado="TIENDA"),
     "comtienda": functools.partial(_pedir_comentario, lado="PROVEEDOR"),
-    "recibido": _recibido, "tiendas": _tiendas, "pide": _pide,
+    "recibido": _recibido, "tiendas": _tiendas, "pide": _pide, "preguntar": _preguntar,
+    "otrosi": functools.partial(_contestar, quiere=True), "otrono": functools.partial(_contestar, quiere=False),
     "consentir": _consentir, "verificar": _verificar, "cancelar": _cancelar,
 }
 

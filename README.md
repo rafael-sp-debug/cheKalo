@@ -100,7 +100,7 @@ pagar recibes un enlace al comprobante. Cada persona puede hacer hasta 3 cobros 
 La página lista los diez pedidos de demo más recientes, sin nombres ni teléfonos.
 
 Con el pedido pagado, la tienda puede pedir de nuevo lo que faltó o llegó dañado, y tienda y proveedor se califican en privado.
-La tienda ve en `/pedidos` lo que recibió y lo que faltó en 30 días, y el proveedor ve en `/resumen` lo que más pide cada tienda.
+La tienda ve en `/pedidos` lo que recibió y lo que faltó en 30 días, y el proveedor ve en `/resumen` lo que más pide cada tienda y puede preguntarle si quiere lo mismo.
 
 ## Estado
 

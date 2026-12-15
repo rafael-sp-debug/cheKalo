@@ -1,13 +1,15 @@
 """Máquina de estados del pedido y sus permisos. La transición ACEPTADO -> PAGADO es de cobros (A)."""
 from __future__ import annotations
 
+import itertools
+import json
 import time
 from dataclasses import dataclass
 
 from chekalo import eventos
 from chekalo.contrato import ErrorCheKalo, EstadoPedido, MontoNoPermitido, SinPermiso, TipoEvento
 from chekalo.db import transaccion
-from chekalo.pedidos import demo
+from chekalo.pedidos import demo, historial
 from chekalo.pedidos.accesos import es_tienda, guardar_consentimiento
 from chekalo.pedidos.calculo import total_centavos
 from chekalo.pedidos.excel import PedidoExcel
@@ -15,6 +17,7 @@ from chekalo.pedidos.excel import PedidoExcel
 CANCELABLES = {"PENDIENTE", "EN_AJUSTE", "POR_ACEPTAR", "OBJETADO"}
 MAX_MOTIVO = 500
 MAX_COMENTARIO = 300
+ESPERA_S = 7 * 24 * 3600  # entre una pregunta y otra a la misma tienda, y lo que dura una pregunta
 
 
 class TransicionInvalida(ErrorCheKalo):
@@ -181,21 +184,87 @@ def pedir_faltantes(con, pedido_id: int, usuario_id: int) -> tuple[int, bool]:
         if con.execute("SELECT es_demo FROM proveedores WHERE id=?", (p["proveedor_id"],)).fetchone()[0]:
             telefono = con.execute("SELECT telefono FROM tiendas WHERE id=?", (p["tienda_id"],)).fetchone()[0]
             demo.exigir_cupo(con, p["proveedor_id"], p["repartidor_id"], telefono, ahora)
-        folio, n = f"{p['folio']}-F", 1
-        while con.execute("SELECT 1 FROM pedidos WHERE proveedor_id=? AND folio=? AND estado<>'CANCELADO'",
-                          (p["proveedor_id"], folio)).fetchone():
-            n += 1
-            folio = f"{p['folio']}-F{n}"
-        nuevo = con.execute(
-            "INSERT INTO pedidos (proveedor_id, tienda_id, folio, repartidor_id, creado_en, actualizado_en)"
-            " VALUES (?,?,?,?,?,?)",
-            (p["proveedor_id"], p["tienda_id"], folio, p["repartidor_id"], ahora, ahora)).lastrowid
-        con.executemany("INSERT INTO pedido_lineas (pedido_id, articulo, cantidad, precio_centavos) VALUES (?,?,?,?)",
-                        [(nuevo, articulo, cantidad, precio) for articulo, cantidad, precio in piezas])
+        folios = (f"{p['folio']}-F" + (str(n) if n > 1 else "") for n in itertools.count(1))
+        nuevo = _crear_pedido(con, p["proveedor_id"], p["tienda_id"], p["repartidor_id"], folios, piezas, ahora)
         con.execute("INSERT INTO pedidos_faltantes (pedido_id, pedido_nuevo_id, creado_en) VALUES (?,?,?)",
                     (pedido_id, nuevo, ahora))
         _avisar(con, "FALTANTES", nuevo, p["tienda_id"])
         return nuevo, True
+
+
+def _crear_pedido(con, proveedor_id: int, tienda_id: int, repartidor_id: int | None, folios, piezas,
+                  ahora: int) -> int:
+    """PENDIENTE con el primer folio libre de `folios`. `piezas`: (artículo, cantidad, precio_centavos)."""
+    folio = next(f for f in folios if not con.execute(
+        "SELECT 1 FROM pedidos WHERE proveedor_id=? AND folio=? AND estado<>'CANCELADO'",
+        (proveedor_id, f)).fetchone())
+    nuevo = con.execute(
+        "INSERT INTO pedidos (proveedor_id, tienda_id, folio, repartidor_id, creado_en, actualizado_en)"
+        " VALUES (?,?,?,?,?,?)", (proveedor_id, tienda_id, folio, repartidor_id, ahora, ahora)).lastrowid
+    con.executemany("INSERT INTO pedido_lineas (pedido_id, articulo, cantidad, precio_centavos) VALUES (?,?,?,?)",
+                    [(nuevo, *pieza) for pieza in piezas])
+    return nuevo
+
+
+def leer_recordatorio(con, recordatorio_id: int) -> dict | None:
+    """La pregunta con sus piezas, la tienda y el proveedor. No revisa permisos."""
+    r = con.execute(
+        "SELECT r.*, t.nombre AS tienda, t.proveedor_id, t.telefono, pr.nombre AS proveedor, pr.es_demo"
+        " FROM recordatorios r JOIN tiendas t ON t.id = r.tienda_id JOIN proveedores pr ON pr.id = t.proveedor_id"
+        " WHERE r.id=?", (recordatorio_id,)).fetchone()
+    if r is None:
+        return None
+    ids = json.loads(r["lineas"])
+    piezas = [dict(l) for l in con.execute(
+        f"SELECT articulo, cantidad, precio_centavos FROM pedido_lineas WHERE id IN ({','.join('?' * len(ids))})"
+        " ORDER BY id", ids)]
+    return {**dict(r), "piezas": piezas}
+
+
+def preguntar(con, tienda_id: int, usuario_id: int, maximo_centavos: int) -> str:
+    """El proveedor le pregunta a su tienda si quiere lo mismo. ENVIADO, SIN_BOT, ESPERA o SIN_PIEZAS."""
+    with transaccion(con):
+        t = historial.exigir_tienda_de(con, tienda_id, usuario_id)
+        if con.execute("SELECT 1 FROM usuarios WHERE telefono=?", (t["telefono"],)).fetchone() is None:
+            return "SIN_BOT"
+        ahora = int(time.time())
+        ultima = con.execute("SELECT creado_en, respuesta FROM recordatorios WHERE tienda_id=?"
+                             " ORDER BY id DESC LIMIT 1", (tienda_id,)).fetchone()
+        # En la demo la persona se pregunta a sí misma: basta con que ya haya contestado la anterior.
+        if ultima and ultima["creado_en"] > ahora - ESPERA_S and (not t["es_demo"] or ultima["respuesta"] is None):
+            return "ESPERA"
+        piezas = historial.lo_mas_pedido(con, tienda_id, usuario_id, ahora, maximo_centavos)
+        if not piezas:
+            return "SIN_PIEZAS"
+        rid = con.execute("INSERT INTO recordatorios (tienda_id, enviado_por, lineas, creado_en) VALUES (?,?,?,?)",
+                          (tienda_id, usuario_id, json.dumps([x["linea_id"] for x in piezas]), ahora)).lastrowid
+        _avisar(con, "RECORDATORIO", max(x["pedido_id"] for x in piezas), tienda_id, recordatorio=rid)
+        return "ENVIADO"
+
+
+def contestar(con, recordatorio_id: int, usuario_id: int, quiere: bool) -> tuple[str, int | None]:
+    """La tienda contesta. SI, NO, YA_SI, YA_NO o VENCIDO, y el pedido nuevo si lo hay. La primera respuesta manda."""
+    with transaccion(con):
+        r = leer_recordatorio(con, recordatorio_id)
+        if r is None or not es_tienda(con, r["tienda_id"], usuario_id) or (
+                r["es_demo"] and r["enviado_por"] != usuario_id):
+            raise SinPermiso(f"recordatorio {recordatorio_id}")
+        if r["respuesta"] is not None:
+            return ("YA_SI", r["pedido_nuevo_id"]) if r["respuesta"] == "SI" else ("YA_NO", None)
+        ahora = int(time.time())
+        if ahora - r["creado_en"] > ESPERA_S:
+            return "VENCIDO", None
+        if not quiere:
+            con.execute("UPDATE recordatorios SET respuesta='NO' WHERE id=?", (recordatorio_id,))
+            return "NO", None
+        if r["es_demo"]:
+            demo.exigir_cupo(con, r["proveedor_id"], usuario_id, r["telefono"], ahora)
+        folios = (f"R-{recordatorio_id}" + (f"-{n}" if n > 1 else "") for n in itertools.count(1))
+        nuevo = _crear_pedido(con, r["proveedor_id"], r["tienda_id"], usuario_id if r["es_demo"] else None, folios,
+                              [(x["articulo"], x["cantidad"], x["precio_centavos"]) for x in r["piezas"]], ahora)
+        con.execute("UPDATE recordatorios SET respuesta='SI', pedido_nuevo_id=? WHERE id=?", (nuevo, recordatorio_id))
+        _avisar(con, "OTRO_PEDIDO", nuevo, r["tienda_id"])
+        return "SI", nuevo
 
 
 def calificar(con, pedido_id: int, usuario_id: int, lado: str, estrellas: int) -> bool:
@@ -228,10 +297,10 @@ def comentar(con, pedido_id: int, usuario_id: int, lado: str, comentario: str) -
         _avisar(con, "COMENTARIO", pedido_id, p["tienda_id"], lado)
 
 
-def _avisar(con, aviso: str, pedido_id: int, tienda_id: int, lado: str | None = None) -> None:
+def _avisar(con, aviso: str, pedido_id: int, tienda_id: int, lado: str | None = None, **extra: int) -> None:
     # Reusa PEDIDO_OBJETADO porque el contrato no tiene tipos para esto; `aviso` los separa en avisos.py.
     # El comentario nunca va en `datos`: el aviso lo lee de calificaciones.
-    datos = {"aviso": aviso, "version": 1}
+    datos = {"aviso": aviso, "version": 1, **extra}
     if lado:
         datos["lado"] = lado
     eventos.emitir(con, TipoEvento.PEDIDO_OBJETADO, pedido_id=pedido_id, tienda_id=tienda_id, datos=datos)

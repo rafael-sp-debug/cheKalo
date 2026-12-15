@@ -210,3 +210,16 @@ CREATE TABLE IF NOT EXISTS calificaciones (
   creado_en            INTEGER NOT NULL,
   PRIMARY KEY (pedido_id, lado)
 ) STRICT;
+
+-- Preguntas del proveedor a su tienda. `lineas`: ids de pedido_lineas en JSON; de ahí salen piezas y precio.
+CREATE TABLE IF NOT EXISTS recordatorios (
+  id                   INTEGER PRIMARY KEY,
+  tienda_id            INTEGER NOT NULL REFERENCES tiendas(id),
+  enviado_por          INTEGER NOT NULL REFERENCES usuarios(telegram_user_id),
+  lineas               TEXT NOT NULL,
+  respuesta            TEXT CHECK (respuesta IS NULL OR respuesta IN ('SI', 'NO')),
+  pedido_nuevo_id      INTEGER UNIQUE REFERENCES pedidos(id),
+  creado_en            INTEGER NOT NULL,
+  CHECK ((respuesta IS 'SI') = (pedido_nuevo_id IS NOT NULL))
+) STRICT;
+CREATE INDEX IF NOT EXISTS ix_recordatorios_tienda ON recordatorios(tienda_id, creado_en);
