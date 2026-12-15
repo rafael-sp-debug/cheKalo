@@ -259,8 +259,8 @@ def aviso_calificacion(lado: str, tienda: str, folio: str, n: int) -> str:
 
 
 def aviso_comentario(lado: str, tienda: str, folio: str, comentario: str) -> str:
-    quien = escape(tienda) if lado == "TIENDA" else "el proveedor"
-    return f"Comentario de {quien} sobre el pedido {escape(folio)}:\n«{escape(comentario)}»"
+    quien = f"de {escape(tienda)}" if lado == "TIENDA" else "del proveedor"
+    return f"Comentario {quien} sobre el pedido {escape(folio)}:\n«{escape(comentario)}»"
 
 
 def _danadas(n: int) -> str:
