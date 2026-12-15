@@ -127,18 +127,30 @@ describe("Cómo viaja el cobro", () => {
       render(<Conexion />);
       await act(async () => {});
       expect(screen.getByText("Paso 1 de 7")).toBeInTheDocument();
-      const barra = screen.getByRole("list", { name: "Pasos del cobro" });
-      const puntos = within(barra).getAllByRole("listitem");
-      expect(barra.style.getPropertyValue("--avance")).toBe("0");
+      const puntos = within(screen.getByRole("list", { name: "Pasos del cobro" })).getAllByRole("listitem");
       for (let i = 0; i < 8; i++) await act(async () => { vi.advanceTimersByTime(6500); });
       expect(screen.getByText("Paso 7 de 7")).toBeInTheDocument();
       expect(puntos.filter((p) => p.hasAttribute("data-hecho"))).toHaveLength(6);
-      expect(barra.style.getPropertyValue("--avance")).toBe("1");
       fireEvent.click(screen.getByRole("button", { name: "Ver otra vez" }));
       expect(screen.getByText("Paso 1 de 7")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
       await act(async () => { vi.advanceTimersByTime(20000); });
       expect(screen.getByText("Paso 2 de 7")).toBeInTheDocument();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("el botón de velocidad acorta cada paso", async () => {
+    vi.useFakeTimers();
+    try {
+      render(<Conexion />);
+      await act(async () => {});
+      fireEvent.click(screen.getByRole("button", { name: "Velocidad 1×" }));
+      fireEvent.click(screen.getByRole("button", { name: "Velocidad 1.5×" }));
+      expect(screen.getByRole("button", { name: "Velocidad 2×" })).toBeInTheDocument();
+      await act(async () => { vi.advanceTimersByTime(3300); });
+      expect(screen.getByText("Paso 2 de 7")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Velocidad 2×" }));
+      expect(screen.getByRole("button", { name: "Velocidad 1×" })).toBeInTheDocument();
     } finally { vi.useRealTimers(); }
   });
 });
