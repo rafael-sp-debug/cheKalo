@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from html import escape
 
 from telegram.constants import ParseMode
@@ -13,6 +14,7 @@ from chekalo import eventos
 from chekalo.bot import teclados, textos
 from chekalo.bot.manejadores import fotos, leer_pedido
 from chekalo.db import conectar
+from chekalo.pedidos import accesos, servicio
 from chekalo.pedidos.calculo import pesos
 
 log = logging.getLogger(__name__)
@@ -123,8 +125,20 @@ def _mensajes(con, ev: c.Evento, url_publica: str) -> list[tuple]:
 
 
 def _aviso_posterior(con, ev: c.Evento, p: dict, tienda: list[int]) -> list[tuple]:
-    """Avisos de después del pago que viajan como PEDIDO_OBJETADO: FALTANTES, CALIFICACION y COMENTARIO."""
+    """Avisos que viajan como PEDIDO_OBJETADO: FALTANTES, CALIFICACION, COMENTARIO, RECORDATORIO y OTRO_PEDIDO."""
     aviso, lado = ev.datos["aviso"], ev.datos.get("lado")
+    if aviso == "RECORDATORIO":
+        r = servicio.leer_recordatorio(con, ev.datos.get("recordatorio"))
+        if r is None or r["respuesta"] is not None or time.time() - r["creado_en"] > servicio.ESPERA_S:
+            return []  # ya contestó o venció; el botón no serviría
+        if r["es_demo"] and not accesos.es_tienda(con, r["tienda_id"], r["enviado_por"]):
+            return []  # el teléfono pasó a otra cuenta
+        return [(ch, textos.pregunta_para_tienda(r), teclados.recordatorio(r["id"]), []) for ch in tienda]
+    if aviso == "OTRO_PEDIDO":
+        if p["estado"] != "PENDIENTE":
+            return []  # ya se abrió o se canceló
+        texto = _rotular(p, "repartidor", textos.otro_pedido_para_proveedor(p))
+        return [(ch, texto, teclados.abrir(p), []) for ch in _repartidores(con, p)]
     if aviso == "FALTANTES":
         if p["estado"] != "PENDIENTE":
             return []  # ya se abrió o se canceló

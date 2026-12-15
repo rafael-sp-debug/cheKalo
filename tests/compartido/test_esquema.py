@@ -183,3 +183,28 @@ def test_un_lado_califica_una_vez_y_un_pedido_se_pide_una_vez(ruta_bd, con):
     con.execute("INSERT INTO pedidos_faltantes VALUES (?, ?, 0)", (s.pedido_id, otro.pedido_id))
     with pytest.raises(sqlite3.IntegrityError):
         con.execute("INSERT INTO pedidos_faltantes VALUES (?, ?, 0)", (s.pedido_id, otro.pedido_id))
+
+
+def test_una_base_anterior_gana_la_tabla_de_recordatorios_sin_perder_datos(ruta_bd, con):
+    s = _pedido_pagado(ruta_bd)
+    con.execute("DROP TABLE recordatorios")
+    preparar(ruta_bd)
+    assert con.execute("SELECT COUNT(*) FROM recordatorios").fetchone()[0] == 0
+    assert con.execute("SELECT estado FROM pedidos WHERE id=?", (s.pedido_id,)).fetchone()[0] == "PAGADO"
+
+
+@pytest.mark.parametrize("respuesta, nuevo", [("SI", False), (None, True), ("NO", True), ("TAL VEZ", False)])
+def test_una_respuesta_inconsistente_no_entra(ruta_bd, con, respuesta, nuevo):
+    s = _pedido_pagado(ruta_bd)
+    with pytest.raises(sqlite3.IntegrityError):
+        con.execute("INSERT INTO recordatorios (tienda_id, enviado_por, lineas, respuesta, pedido_nuevo_id, creado_en)"
+                    " VALUES (?,?,'[1]',?,?,0)", (s.tienda_id, s.usuario_id, respuesta, s.pedido_id if nuevo else None))
+
+
+def test_un_pedido_nuevo_solo_responde_a_una_pregunta(ruta_bd, con):
+    s = _pedido_pagado(ruta_bd)
+    insertar = ("INSERT INTO recordatorios (tienda_id, enviado_por, lineas, respuesta, pedido_nuevo_id, creado_en)"
+                " VALUES (?,?,'[1]','SI',?,0)")
+    con.execute(insertar, (s.tienda_id, s.usuario_id, s.pedido_id))
+    with pytest.raises(sqlite3.IntegrityError):
+        con.execute(insertar, (s.tienda_id, s.usuario_id, s.pedido_id))

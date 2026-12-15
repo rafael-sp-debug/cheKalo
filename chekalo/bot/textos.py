@@ -4,6 +4,7 @@ from __future__ import annotations
 from html import escape
 
 from chekalo.pedidos.calculo import importe, pesos
+from chekalo.pedidos.resumen import DESFASE_S, DIA_S
 
 def rotulo(rol: str, texto: str) -> str:
     """En la demo una persona es repartidor y tienda; cada mensaje dice cuál es."""
@@ -210,7 +211,7 @@ def estrellas(n: int) -> str:
 
 
 def _piezas(lineas: list[dict]) -> str:
-    return "\n".join(f"• {escape(l['articulo'])}: {l['cantidad']}" for l in lineas)
+    return "\n".join(f"• {escape(_corto(l['articulo'], 60))}: {l['cantidad']}" for l in lineas)
 
 
 def faltantes_hecho(nuevo: dict) -> str:
@@ -261,6 +262,134 @@ def aviso_calificacion(lado: str, tienda: str, folio: str, n: int) -> str:
 def aviso_comentario(lado: str, tienda: str, folio: str, comentario: str) -> str:
     quien = f"de {escape(tienda)}" if lado == "TIENDA" else "del proveedor"
     return f"Comentario {quien} sobre el pedido {escape(folio)}:\n«{escape(comentario)}»"
+
+
+RECIBIDO_ENTRADA = "¿Quieres ver qué has recibido en los últimos 30 días?"
+SIN_RECIBIDO = "Todavía no tienes pedidos recibidos en los últimos 30 días."
+SIN_TIENDAS = "Ninguna tienda ha aceptado pedidos en los últimos 30 días."
+
+
+def _corto(texto: str, maximo: int) -> str:
+    """El texto ajeno se corta antes de `escape`, para no partir una entidad."""
+    return texto if len(texto) <= maximo else texto[:maximo] + "…"
+
+
+def _hace(desde: int, ahora: int) -> str:
+    dias = (ahora - DESFASE_S) // DIA_S - (desde - DESFASE_S) // DIA_S  # días de calendario, como en resumen.py
+    return "hoy" if dias <= 0 else "ayer" if dias == 1 else f"hace {dias} días"
+
+
+def _mas(n: int, uno: str, varios: str) -> str:
+    return f"…y {n} {uno if n == 1 else varios} más."
+
+
+def recibido(r: dict) -> str:
+    """`r` es un elemento de `historial.recibido`."""
+    n = r["pedidos"]
+    renglones = [f"<b>Lo que has recibido de {escape(_corto(r['proveedor'], 60))}</b>",
+                 f"{'Pedido que aceptaste' if n == 1 else 'Pedidos que aceptaste'}, de los últimos 30 días: {n}."]
+    for a in r["articulos"]:
+        detalle = [f"{'llegó' if a['llegaron'] == 1 else 'llegaron'} {a['llegaron']}"]
+        detalle += [f"{'faltó' if a['faltante'] == 1 else 'faltaron'} {a['faltante']}"] if a["faltante"] else []
+        detalle += [_danadas(a["danada"])] if a["danada"] else []
+        renglones.append(f"• {escape(_corto(a['articulo'], 60))}: {' · '.join(detalle)}")
+    if r["otros"]:
+        renglones.append(_mas(r["otros"], "artículo", "artículos"))
+    renglones.append("Es lo que llegó, no lo que te queda en la tienda.")
+    texto = "\n".join(renglones)
+    return rotulo("tienda", texto) if r["es_demo"] else texto
+
+
+def tiendas_lista(r: dict, ahora: int) -> str:
+    """`r` sale de `historial.tiendas` y trae al menos una tienda."""
+    renglones = ["<b>Lo que piden tus tiendas</b>",
+                 "Últimos 30 días. Primero, las que llevan más tiempo sin pedir:"]
+    renglones += [f"• {escape(_corto(t['nombre'], 40))}: último pedido {_hace(t['ultimo'], ahora)}"
+                  for t in r["tiendas"]]
+    if r["otras"]:
+        renglones.append(_mas(r["otras"], "tienda", "tiendas"))
+    renglones.append("Toca una para ver qué pide más.")
+    texto = "\n".join(renglones)
+    return rotulo("proveedor", texto) if r["es_demo"] else texto
+
+
+def sin_piezas(tienda: str) -> str:
+    return f"No hay artículos que le pueda proponer a {escape(_corto(tienda, 40))}."
+
+
+def _total(piezas: list[dict]) -> int:
+    return sum(x["cantidad"] * x["precio_centavos"] for x in piezas)
+
+
+def detalle_tienda(tienda: dict, ultimo: int, ahora: int, piezas: list[dict]) -> str:
+    """`piezas` sale de `historial.lo_mas_pedido`."""
+    renglones = [f"<b>Lo que más pide {escape(_corto(tienda['nombre'], 40))}</b>",
+                 f"Últimos 30 días. Último pedido: {_hace(ultimo, ahora)}."]
+    renglones += [f"• {escape(_corto(x['articulo'], 60))}: {x['pedidas']} en {_pedidos(x['pedidos'])}."
+                  f" La última vez, {x['cantidad']} a {pesos(x['precio_centavos'])}" for x in piezas]
+    renglones += [f"Si le preguntas, le propongo las piezas y precios de la última vez: {pesos(_total(piezas))}"
+                  " en total. Van hasta 10 artículos que quepan en un cobro.",
+                  "Si un precio ya cambió, mejor sube tu Excel."]
+    texto = "\n".join(renglones)
+    return rotulo("proveedor", texto) if tienda["es_demo"] else texto
+
+
+def _del_proveedor(tienda: dict, texto: str) -> str:
+    return rotulo("proveedor", texto) if tienda["es_demo"] else texto
+
+
+def pregunta_enviada(tienda: dict) -> str:
+    texto = f"Listo. Le pregunté a {escape(_corto(tienda['nombre'], 40))}. Si dice que sí, te llega el pedido."
+    return _del_proveedor(tienda, texto + (" Ahora te llega la pregunta como tienda." if tienda["es_demo"] else ""))
+
+
+def pregunta_en_espera(tienda: dict) -> str:
+    if tienda["es_demo"]:
+        return _del_proveedor(tienda, "Ya le preguntaste. Contesta primero la pregunta que te llegó como tienda.")
+    return (f"Ya le preguntaste a {escape(_corto(tienda['nombre'], 40))} hace poco. Para no molestarla, espera 7 días"
+            " entre una pregunta y otra.")
+
+
+def pregunta_sin_bot(tienda: dict, enlace: str) -> str:
+    return _del_proveedor(tienda, f"{escape(_corto(tienda['nombre'], 40))} todavía no entra a este chat, así que no le"
+                                  f" puedo preguntar. Mándale este enlace: {escape(enlace)}")
+
+
+def pregunta_sin_piezas(tienda: dict) -> str:
+    return _del_proveedor(tienda, sin_piezas(tienda["nombre"]))
+
+
+def _con_precio(piezas: list[dict]) -> str:
+    return "\n".join(f"• {escape(_corto(x['articulo'], 60))}: {x['cantidad']} a {pesos(x['precio_centavos'])}"
+                      for x in piezas)
+
+
+def pregunta_para_tienda(r: dict) -> str:
+    """`r` sale de `servicio.leer_recordatorio`."""
+    texto = (f"<b>¿Quieres lo mismo?</b>\n{escape(_corto(r['proveedor'], 60))} te pregunta si te manda lo que más"
+             f" pides:\n{_con_precio(r['piezas'])}\nSi llega todo, serían {pesos(_total(r['piezas']))}."
+             " Solo pagas lo que llegue.")
+    return rotulo("tienda", texto) if r["es_demo"] else texto
+
+
+def recordatorio_si(nuevo: dict) -> str:
+    return ("Listo. Le avisé a tu proveedor. Pediste:\n" + _piezas(nuevo["lineas"])
+            + f"\nEs el pedido {escape(nuevo['folio'])}. Solo pagas lo que llegue.")
+
+
+def recordatorio_ya_si(nuevo: dict) -> str:
+    return f"Ya lo habías pedido. Es el pedido {escape(nuevo['folio'])} y está {ESTADOS[nuevo['estado']]}."
+
+
+RECORDATORIO_NO = "Listo. No pedí nada."
+RECORDATORIO_YA_NO = "Ya habías contestado que ahora no. Si lo necesitas, díselo a tu proveedor."
+RECORDATORIO_VENCIDO = "Esta pregunta ya venció. Si lo necesitas, díselo a tu proveedor."
+
+
+def otro_pedido_para_proveedor(nuevo: dict) -> str:
+    return (f"<b>{escape(_corto(nuevo['tienda'], 40))} quiere lo mismo</b>\n{_piezas(nuevo['lineas'])}\n"
+            f"Es el pedido {escape(nuevo['folio'])}. Ábrelo cuando lo entregues; también está en /entregas."
+            " Si ya lo tenías en tu Excel, cancela uno de los dos con /cancelar.")
 
 
 def _danadas(n: int) -> str:

@@ -106,3 +106,24 @@ def estrellas(pedido_id: int, lado: str) -> InlineKeyboardMarkup:
 
 def comentar(pedido_id: int, lado: str) -> InlineKeyboardMarkup:
     return _teclado([Boton("Agregar un comentario", callback_data=f"{_ACCIONES_DE_LADO[lado][1]}:{pedido_id}")])
+
+
+def recibido() -> InlineKeyboardMarkup:
+    return _teclado([Boton("Ver lo que he recibido", callback_data="recibido")])
+
+
+def piden_tiendas() -> InlineKeyboardMarkup:
+    return _teclado([Boton("Lo que piden mis tiendas", callback_data="tiendas")])
+
+
+def tiendas(lista_tiendas: list[dict]) -> InlineKeyboardMarkup:
+    return _teclado(*[[Boton(t["nombre"][:40], callback_data=f"pide:{t['id']}")] for t in lista_tiendas])
+
+
+def preguntar(tienda_id: int) -> InlineKeyboardMarkup:
+    return _teclado([Boton("Preguntarle si quiere lo mismo", callback_data=f"preguntar:{tienda_id}")])
+
+
+def recordatorio(recordatorio_id: int) -> InlineKeyboardMarkup:
+    return _teclado([Boton("Sí, mándame lo mismo", callback_data=f"otrosi:{recordatorio_id}")],
+                    [Boton("Ahora no", callback_data=f"otrono:{recordatorio_id}")])

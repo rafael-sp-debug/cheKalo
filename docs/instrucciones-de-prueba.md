@@ -32,9 +32,9 @@ entre el bot, cheKalo, Pey y tu banco. Al final están los últimos pedidos de l
 2. **Comparte tu número.** Toca el botón «Compartir mi teléfono». El bot toma el número de tu cuenta de Telegram; no
    se puede escribir a mano, así que nadie puede mandarle cobros a otra persona.
 3. **Como repartidor, revisa el pedido.** El bot muestra un pedido de ejemplo: 10 refrescos, 5 aguas y 4 galletas, a
-   un centavo cada pieza. Total: $0.19. Cada mensaje dice si te habla como repartidor o como tienda.
+   un centavo cada pieza. Total: $0.19.
 4. **Marca lo que faltó.** Escribe «faltaron 2 refrescos y 1 galleta», o toca «Hubo un problema». Toca dos veces «Faltó 1» en los refrescos y una vez en las
-   galletas (o «Dañado 1» si prefieres marcarla rota). Cada toque actualiza el desglose. Si te equivocas, toca
+   galletas. Si te equivocas, toca
    «Reiniciar». Al terminar, toca «Listo».
 5. **Manda la evidencia.** El bot pide una foto de lo dañado o de lo que sí llegó. Manda cualquier foto o toca
    «Seguir sin foto». La foto acompaña al desglose; no cambia el total.
@@ -48,20 +48,22 @@ entre el bot, cheKalo, Pey y tu banco. Al final están los últimos pedidos de l
    **O paga con QR:** en el paso 7 toca «Aceptar y pagar con código QR». El bot manda una imagen; ábrela en una
    computadora y escanéala con la app de tu banco. Págala una sola vez.
 9. **Listo.** Al confirmarse el pago, el bot avisa que el pedido quedó pagado, y el pedido aparece como «Pagado» en
-   la lista de la página (toca «Actualizar lista»). Abre el enlace «Comprobante» del aviso: muestra lo que se pidió,
+   la lista de la página. Abre el enlace «Comprobante» del aviso: muestra lo que se pidió,
    lo que llegó y lo que pagaste.
 10. **Pide lo que faltó y califica.** En el aviso de pago toca «Pedir lo que faltó»: se crea un pedido con las piezas
     que no llegaron. Entrégalo, págalo y toca «Calificar la entrega».
 11. **Mira el día del proveedor.** Escribe `/resumen`: lo cobrado hoy, lo que falta por cobrar y lo que más faltó,
-    solo con tus pedidos de ejemplo.
+    solo con tus pedidos de ejemplo. Toca «Lo que piden mis tiendas», elige la tienda y «Preguntarle si quiere lo
+    mismo»; te llega la pregunta como tienda: toca «Sí, mándame lo mismo». En `/pedidos` está «Ver lo que he
+    recibido».
 
 ## Qué conviene observar
 
 - **El total sale del código, no del chat.** Se calcula pieza por pieza con lo que marcaste, y lo confirma una
   persona antes de cobrar.
-- **Nunca se cobra dos veces.** Toca «Aceptar y pagar» varias veces seguidas: llega una sola solicitud.
-- **El pago se registra aunque se pierda un aviso.** Si el aviso de Pey no llega, un proceso revisa cada minuto
-  los cobros pendientes y cierra el pedido igual.
+- **Nunca se cobra dos veces.** Toca «Aceptar y pagar» varias veces: llega una sola solicitud.
+- **El pago se registra aunque se pierda un aviso.** Si el aviso de Pey no llega, un proceso revisa los cobros
+  pendientes y cierra el pedido.
 - **Si no apruebas a tiempo,** el bot avisa que el cobro venció y ofrece «Enviar otro cobro». El pedido solo puede
   quedar pagado una vez.
 
@@ -101,7 +103,7 @@ uvicorn chekalo.app:app --workers 1 --port 8000
 ```
 
 La página queda en http://127.0.0.1:8000. Con `PEY_MODO=falso` (el valor del ejemplo) nada sale a la red. Para ver
-las pruebas automáticas, incluidas las de cobros simultáneos y avisos repetidos:
+las pruebas automáticas:
 
 ```bash
 pytest -q

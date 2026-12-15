@@ -310,6 +310,19 @@ CREATE TABLE IF NOT EXISTS calificaciones (
   creado_en            INTEGER NOT NULL,
   PRIMARY KEY (pedido_id, lado)
 ) STRICT;
+
+-- Preguntas del proveedor a su tienda. `lineas`: ids de pedido_lineas en JSON; de ahí salen piezas y precio.
+CREATE TABLE IF NOT EXISTS recordatorios (
+  id                   INTEGER PRIMARY KEY,
+  tienda_id            INTEGER NOT NULL REFERENCES tiendas(id),
+  enviado_por          INTEGER NOT NULL REFERENCES usuarios(telegram_user_id),
+  lineas               TEXT NOT NULL,
+  respuesta            TEXT CHECK (respuesta IS NULL OR respuesta IN ('SI', 'NO')),
+  pedido_nuevo_id      INTEGER UNIQUE REFERENCES pedidos(id),
+  creado_en            INTEGER NOT NULL,
+  CHECK ((respuesta IS 'SI') = (pedido_nuevo_id IS NOT NULL))
+) STRICT;
+CREATE INDEX IF NOT EXISTS ix_recordatorios_tienda ON recordatorios(tienda_id, creado_en);
 ```
 
 Quién escribe cada tabla:
@@ -322,10 +335,13 @@ Quién escribe cada tabla:
 | `cobros`, `webhooks_recibidos` | A |
 | `eventos` | Ambos, solo con `eventos.emitir` |
 | `pedidos_faltantes`, `calificaciones` | B, solo desde `pedidos/servicio.py` (pedir lo que faltó y calificarse después del pago) |
+| `recordatorios` | B, solo desde `pedidos/servicio.py` (`preguntar` y `contestar`) |
 
 Después del pago, la tienda puede pedir de nuevo lo que faltó o llegó dañado (un pedido nuevo en `PENDIENTE`, folio `<original>-F`, una vez por pedido), y tienda y proveedor se califican de 1 a 5 estrellas con un comentario opcional. Las calificaciones son privadas: no salen en la página ni en `eventos`.
 
-**Compromiso (B-07):** los tres avisos de esto (`FALTANTES`, `CALIFICACION`, `COMENTARIO`) se emiten como `PEDIDO_OBJETADO` con `datos = {"aviso": ..., "version": n}`, porque el contrato congelado no tiene tipos propios y un tipo desconocido se aparta como ilegible. `avisos.py` los separa por la clave `aviso`; una versión anterior del bot los descarta sin mensaje porque el pedido no está `OBJETADO`. El comentario nunca viaja en `datos`: el aviso lo lee de `calificaciones`. Tras el hackatón conviene agregar tipos propios al contrato.
+El proveedor ve lo que más pide cada tienda en 30 días (`pedidos/historial.py`, solo lectura) y puede preguntarle si quiere lo mismo: una pregunta por tienda cada 7 días. Si dice que sí, se crea un pedido `PENDIENTE` con folio `R-<id>` y las piezas y precios que vio, tomados de `pedido_lineas`.
+
+**Compromiso (B-07):** los cinco avisos de esto (`FALTANTES`, `CALIFICACION`, `COMENTARIO`, `RECORDATORIO` y `OTRO_PEDIDO`) se emiten como `PEDIDO_OBJETADO` con `datos = {"aviso": ..., "version": n}`, porque el contrato congelado no tiene tipos propios y un tipo desconocido se aparta como ilegible. `avisos.py` los separa por la clave `aviso`; una versión anterior del bot los descarta sin mensaje porque el pedido no está `OBJETADO`. El comentario nunca viaja en `datos`: el aviso lo lee de `calificaciones`. `RECORDATORIO` lleva además `recordatorio` (el id de la pregunta) y solo llega si sigue sin respuesta y vigente; `OTRO_PEDIDO` solo si el pedido sigue `PENDIENTE`. Tras el hackatón conviene agregar tipos propios al contrato.
 
 Notas: no hay índice único sobre cobros pagados, a propósito. Si el dinero entró dos veces, la base debe poder registrarlo. La foto se guarda como `file_id` de Telegram, sin descargarla. Del webhook no se guarda el cuerpo, porque trae la CLABE de quien pagó.
 
