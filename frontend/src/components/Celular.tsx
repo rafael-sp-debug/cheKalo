@@ -20,9 +20,9 @@ export function Celular({ ejemplo }: { ejemplo: Ejemplo }) {
           <p className="celular-monto num">{dinero(totalEntregado(ejemplo))}</p>
           <dl>
             <dt>Concepto</dt>
-            <dd>Pedido de ejemplo: {r.entregado} refrescos, {a.entregado} aguas, {g.entregado} galletas</dd>
+            <dd>{r.entregado} refrescos · {a.entregado} aguas · {g.entregado} galletas</dd>
             <dt>Para</dt>
-            <dd>Cuenta del proveedor<br /><small>Ejemplo; en la demo, el proveedor es el equipo</small></dd>
+            <dd>Proveedor <small>(en la demo, el equipo)</small></dd>
           </dl>
           {!aprobado && (
             <button type="button" className="boton primario ancho" onClick={() => setAprobado(true)}>Aprobar</button>

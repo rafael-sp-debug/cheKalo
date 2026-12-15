@@ -77,7 +77,7 @@ export function Chat({ etapa, ejemplo }: { etapa: 1 | 2; ejemplo: Ejemplo }) {
                 {msg.de === "repartidor" && <span className="sr-only">Repartidor: </span>}
                 {msg.lineas.map((l) => <span key={l} className="linea">{l}</span>)}
                 {msg.total && <strong className="linea linea-total num">{msg.total}</strong>}
-                {msg.botones && (
+                {msg.botones && msg.etapa === etapa && (
                   <span className="chips"><span className="sr-only">Botones: </span>
                     {msg.botones.map((t) => <span key={t} className="chip">{t}</span>)}
                   </span>
