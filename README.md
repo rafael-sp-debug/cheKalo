@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://chekalo.duckdns.org"><b>Ver la página</b></a> ·
-  <a href="docs/chekalo.mp4"><b>Ver el video</b></a> ·
+  <a href="https://youtu.be/nTsfB3mg9E8"><b>Ver el video</b></a> ·
   <a href="#así-se-cobra-lo-que-llegó">Cómo funciona</a> ·
   <a href="#pruébalo-tú">Pruébalo</a> ·
   <a href="#correr-en-local">Correr en local</a> ·
@@ -23,7 +23,7 @@ mano. **cheKalo ajusta el total a la entrega y manda el cobro por ese monto**, c
 ## El video
 
 <p align="center">
-  <a href="docs/chekalo.mp4"><img src="docs/img/video.png" alt="Ver el video de cheKalo: 2 minutos y 20 segundos, con un cobro CoDi real" width="100%"></a>
+  <a href="https://youtu.be/nTsfB3mg9E8"><img src="docs/img/video.png" alt="Ver el video de cheKalo: 2 minutos y 20 segundos, con un cobro CoDi real" width="100%"></a>
 </p>
 
 ## Cobros reales
@@ -86,8 +86,6 @@ Con precios reales el mismo pedido se ve así:
 <p align="center">
   <img src="docs/img/dinero.gif" alt="Recorrido del dinero: la tienda aprueba el cobro y el dinero va directo al proveedor" width="100%">
 </p>
-
-<img src="docs/img/conexion.png" alt="La tienda y el proveedor, cada uno con su teléfono; arriba cheKalo y Pey, y una moneda que marca dónde está el dinero" width="100%">
 
 1. **Bot:** el repartidor confirma el total y la tienda acepta. El bot lleva los mensajes; los montos no salen de él.
 2. **cheKalo** pide el cobro por la API de Pey, por el monto que calculó.
