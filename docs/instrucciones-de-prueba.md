@@ -50,7 +50,9 @@ entre el bot, cheKalo, Pey y tu banco. Al final están los últimos pedidos de l
 9. **Listo.** Al confirmarse el pago, el bot avisa que el pedido quedó pagado, y el pedido aparece como «Pagado» en
    la lista de la página (toca «Actualizar lista»). Abre el enlace «Comprobante» del aviso: muestra lo que se pidió,
    lo que llegó y lo que pagaste.
-10. **Mira el día del proveedor.** Escribe `/resumen`: lo cobrado hoy, lo que falta por cobrar y lo que más faltó,
+10. **Pide lo que faltó y califica.** En el aviso de pago toca «Pedir lo que faltó»: se crea un pedido con las piezas
+    que no llegaron. Entrégalo, págalo y toca «Calificar la entrega».
+11. **Mira el día del proveedor.** Escribe `/resumen`: lo cobrado hoy, lo que falta por cobrar y lo que más faltó,
     solo con tus pedidos de ejemplo.
 
 ## Qué conviene observar

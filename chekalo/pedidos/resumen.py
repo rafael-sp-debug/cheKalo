@@ -13,7 +13,7 @@ _ALCANCE = (" FROM pedidos p JOIN proveedores pr ON pr.id = p.proveedor_id"
 
 
 def resumen_del_dia(con, uid: int, ahora: int) -> Optional[dict]:
-    """Cobrado hoy, por cobrar e incidencias de hoy. None si la persona no puede ver nada."""
+    """Cobrado hoy, por cobrar, incidencias de hoy y calificación recibida. None si la persona no puede ver nada."""
     proveedor = _proveedor(con, uid)
     if proveedor is None:
         return None
@@ -35,9 +35,13 @@ def resumen_del_dia(con, uid: int, ahora: int) -> Optional[dict]:
           " GROUP BY l.articulo HAVING SUM(l.faltante + l.danada) > 0"
           " ORDER BY SUM(l.faltante + l.danada) DESC, l.articulo LIMIT :maximo",
         {**datos, "maximo": MAX_INCIDENCIAS}).fetchall()
+    # Las calificaciones son de siempre, no de hoy: un promedio de un solo día diría muy poco.
+    cal = con.execute("SELECT AVG(c.estrellas), COUNT(*)" + _ALCANCE.format(
+        extra=" JOIN calificaciones c ON c.pedido_id = p.id AND c.lado='TIENDA'"), datos).fetchone()
     return {"cobrado_centavos": cobrado[0], "pedidos_cobrados": cobrado[1],
             "por_cobrar_centavos": por_cobrar[0], "pedidos_por_cobrar": por_cobrar[1],
-            "es_demo": bool(proveedor["es_demo"]), "incidencias": [dict(f) for f in incidencias]}
+            "es_demo": bool(proveedor["es_demo"]), "incidencias": [dict(f) for f in incidencias],
+            "calificacion": {"promedio": cal[0], "total": cal[1]} if cal[1] else None}
 
 
 def _proveedor(con, uid: int):

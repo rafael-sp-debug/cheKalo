@@ -76,3 +76,33 @@ def entregas(pedidos: list[dict]) -> InlineKeyboardMarkup:
 
 def cancelar(pedidos: list[dict]) -> InlineKeyboardMarkup:
     return _teclado(*[[Boton(f"Cancelar {p['folio']}", callback_data=f"cancelar:{p['id']}")] for p in pedidos])
+
+
+_ACCIONES_DE_LADO = {"TIENDA": ("estentrega", "comentrega"), "PROVEEDOR": ("esttienda", "comtienda")}
+
+
+def abrir(p: dict) -> InlineKeyboardMarkup:
+    return _teclado([Boton("Abrir el pedido", callback_data=f"abrir:{p['id']}")])
+
+
+def pagado_tienda(p: dict) -> InlineKeyboardMarkup:
+    faltó = any(l["faltante"] + l["danada"] for l in p["lineas"])
+    return _teclado([Boton("Pedir lo que faltó", callback_data=f"pedirfalta:{p['id']}")] if faltó else [],
+                    [Boton("Calificar la entrega", callback_data=f"calentrega:{p['id']}")])
+
+
+def calificar_entrega(pedido_id: int) -> InlineKeyboardMarkup:
+    return _teclado([Boton("Calificar la entrega", callback_data=f"calentrega:{pedido_id}")])
+
+
+def calificar_tienda(pedido_id: int) -> InlineKeyboardMarkup:
+    return _teclado([Boton("Calificar a la tienda", callback_data=f"caltienda:{pedido_id}")])
+
+
+def estrellas(pedido_id: int, lado: str) -> InlineKeyboardMarkup:
+    accion = _ACCIONES_DE_LADO[lado][0]
+    return _teclado([Boton(f"{n} ★", callback_data=f"{accion}:{pedido_id}:{n}") for n in range(1, 6)])
+
+
+def comentar(pedido_id: int, lado: str) -> InlineKeyboardMarkup:
+    return _teclado([Boton("Agregar un comentario", callback_data=f"{_ACCIONES_DE_LADO[lado][1]}:{pedido_id}")])

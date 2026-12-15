@@ -93,7 +93,8 @@ def test_dos_proveedores_no_se_mezclan(con):
     pedido(con, LUNA, total=50)
     assert resumen_del_dia(con, ANA, AHORA) == {
         "cobrado_centavos": 100, "pedidos_cobrados": 1, "por_cobrar_centavos": 0, "pedidos_por_cobrar": 0,
-        "es_demo": False, "incidencias": [{"articulo": "Agua", "faltante": 1, "danada": 0}]}
+        "es_demo": False, "incidencias": [{"articulo": "Agua", "faltante": 1, "danada": 0}],
+        "calificacion": None}
     assert cobrado(con, BETO) == (900, 1)
 
 

@@ -77,6 +77,8 @@ def _mensajes(con, ev: c.Evento, url_publica: str) -> list[tuple]:
             return []  # ya cambió; la tienda ve lo vigente en /pedidos
         return [(ch, textos.para_tienda(p), teclados.tienda(p), fotos(con, p["id"])) for ch in tienda]
     if ev.tipo is T.PEDIDO_OBJETADO:
+        if "aviso" in ev.datos:
+            return _aviso_posterior(con, ev, p, tienda)
         if p["estado"] != "OBJETADO":
             return []
         texto = _rotular(p, "repartidor", f"La tienda objetó la entrega.\n\n{textos.pedido(p, rotular=False)}")
@@ -90,6 +92,7 @@ def _mensajes(con, ev: c.Evento, url_publica: str) -> list[tuple]:
         con, "SELECT u.chat_id FROM miembros m JOIN usuarios u USING (telegram_user_id)"
              " WHERE m.proveedor_id=?", p["proveedor_id"])))
     if ev.tipo is T.COBRO_PAGADO:
+        repartidores = _repartidores(con, p)
         texto = f"Listo: el pedido {folio} quedó pagado ({pesos(p['total'])})."
         if ev.datos.get("no_aprobar_otro"):
             texto += "\nSi te llega otro cobro o tienes otro código QR de este pedido, no lo pagues."
@@ -99,13 +102,55 @@ def _mensajes(con, ev: c.Evento, url_publica: str) -> list[tuple]:
             texto += "\nNo vuelvas a pagar ese código."
         if url_publica:
             texto += f"\nComprobante: {escape(url_publica.rstrip('/'))}/comprobante/{cobro['clave']}"
-        return [(ch, _rotular(p, "tienda", texto), None, []) for ch in todos]
+        # Los botones salen de datos ya leídos: lo nuevo no puede frenar este aviso.
+        con_botones = p["estado"] == "PAGADO"
+        mensajes = []
+        for ch in todos:
+            if ch in tienda:
+                teclado = teclados.pagado_tienda(p) if con_botones else None
+            elif ch in repartidores and con_botones:
+                teclado = teclados.calificar_tienda(p["id"])
+            else:
+                teclado = None
+            mensajes.append((ch, _rotular(p, "tienda", texto), teclado, []))
+        return mensajes
     if ev.tipo is T.PAGO_DUPLICADO:
         monto = ev.datos.get("monto_centavos")
         monto = pesos(monto) if isinstance(monto, int) and monto >= 0 else "otro pago"
         texto = f"Llegó un segundo pago de {monto} por el pedido {folio}. El proveedor lo revisará contigo."
         return [(ch, _rotular(p, "tienda", texto), None, []) for ch in todos]
     return []
+
+
+def _aviso_posterior(con, ev: c.Evento, p: dict, tienda: list[int]) -> list[tuple]:
+    """Avisos de después del pago que viajan como PEDIDO_OBJETADO: FALTANTES, CALIFICACION y COMENTARIO."""
+    aviso, lado = ev.datos["aviso"], ev.datos.get("lado")
+    if aviso == "FALTANTES":
+        if p["estado"] != "PENDIENTE":
+            return []  # ya se abrió o se canceló
+        original = con.execute("SELECT o.folio FROM pedidos_faltantes f JOIN pedidos o ON o.id = f.pedido_id"
+                               " WHERE f.pedido_nuevo_id=?", (p["id"],)).fetchone()
+        if original is None:
+            return []
+        texto = _rotular(p, "repartidor", textos.faltantes_para_proveedor(p, original[0]))
+        return [(ch, texto, teclados.abrir(p), []) for ch in _repartidores(con, p)]
+    if aviso not in ("CALIFICACION", "COMENTARIO") or lado not in ("TIENDA", "PROVEEDOR"):
+        return []
+    fila = con.execute("SELECT estrellas, comentario FROM calificaciones WHERE pedido_id=? AND lado=?",
+                       (p["id"], lado)).fetchone()
+    if fila is None or (aviso == "COMENTARIO" and fila["comentario"] is None):
+        return []
+    # Lo califica la tienda: avisa al proveedor; lo califica el proveedor: avisa a la tienda.
+    destino, rol = (_repartidores(con, p), "repartidor") if lado == "TIENDA" else (tienda, "tienda")
+    teclado = None
+    if aviso == "COMENTARIO":
+        texto = textos.aviso_comentario(lado, p["tienda"], p["folio"], fila["comentario"])
+    else:
+        texto = textos.aviso_calificacion(lado, p["tienda"], p["folio"], fila["estrellas"])
+        otro = "PROVEEDOR" if lado == "TIENDA" else "TIENDA"
+        if con.execute("SELECT 1 FROM calificaciones WHERE pedido_id=? AND lado=?", (p["id"], otro)).fetchone() is None:
+            teclado = teclados.calificar_tienda(p["id"]) if lado == "TIENDA" else teclados.calificar_entrega(p["id"])
+    return [(ch, _rotular(p, rol, texto), teclado, []) for ch in destino]
 
 
 def _rotular(p: dict, rol: str, texto: str) -> str:
