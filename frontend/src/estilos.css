@@ -216,7 +216,6 @@ main > section { padding-inline: var(--gut); }
 .burbuja { display: flex; flex-direction: column; max-width: 88%; padding: var(--e-2) var(--e-3); border-radius: var(--r-ch); background: var(--fondo); border: 1px solid var(--linea); }
 .burbuja.bot { align-self: flex-start; }
 .burbuja.repartidor { align-self: flex-end; background: var(--acento-suave); border-color: var(--acento-suave); }
-.quien { font-size: .8125rem; font-weight: 700; color: var(--tenue); margin-bottom: 2px; }
 .linea { display: block; }
 .opciones { margin-top: var(--e-2); font-size: .8125rem; color: var(--tenue); }
 .nota-chat { margin: var(--e-3) 0 0; font-size: .9375rem; color: var(--tenue); }
@@ -317,8 +316,20 @@ tbody th { font-weight: 600; }
 
 /* Demo simulada dentro del teléfono */
 .demo-tel { min-width: 0; }
+.demo-turno { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--e-2) var(--e-4); min-height: 3.25rem; margin: 0 auto var(--e-4); text-align: center; font-size: 1.0625rem; }
+.demo-turno p { margin: 0; }
+.demo-pestanas { display: grid; grid-template-columns: 1fr 1fr; max-width: 21rem; margin: 0 auto var(--e-4); padding: 4px; background: var(--kraft); border-radius: var(--r-md); }
+.demo-pestanas button { min-height: 44px; border: 0; border-radius: var(--r-ch); background: none; color: var(--tinta); font: 600 1rem/1.2 var(--sans); cursor: pointer; }
+.demo-pestanas [aria-pressed="true"] { background: var(--superficie); color: var(--p-acento); box-shadow: 0 1px 2px rgb(26 25 21 / .15); }
+.demo-lado[data-oculto] { display: none; }
+.demo-duenio { display: flex; align-items: center; justify-content: center; gap: var(--e-2); min-height: 1.75rem; margin: 0 0 var(--e-3); font-weight: 700; }
+.demo-duenio span { padding: 2px 10px; border-radius: 999px; background: var(--p-acento); color: var(--superficie); font-size: .8125rem; }
+.demo-lado .telefono { transition: box-shadow var(--dur-normal) var(--curva); }
+.demo-lado[data-activo] .telefono { box-shadow: 0 0 0 4px var(--ambar-claro), 0 24px 48px -12px rgb(26 25 21 / .35); }
+.demo-lado[data-rol="tienda"] .avatar { background: var(--carton-hondo); }
+.demo-espera { margin: var(--e-4) auto 0; max-width: 15rem; text-align: center; color: var(--p-tenue); font-size: .8125rem; }
 .demo-tel .telefono { width: min(100%, 21rem); }
-.demo-tel .telefono-pantalla { aspect-ratio: auto; height: clamp(30rem, calc(100vh - 9rem), 40rem); }
+.demo-tel .telefono-pantalla { aspect-ratio: auto; height: clamp(27rem, calc(100vh - 15rem), 33rem); }
 .demo-tel .telefono-contenido { padding: 0; overflow: hidden; }
 .demo-mensajes { flex: 1; min-height: 0; overflow-y: auto; padding: var(--e-3); scroll-behavior: smooth; }
 .demo-teclado { flex: none; padding: var(--e-2); background: var(--superficie); border-top: 1px solid var(--p-linea); }
@@ -501,7 +512,13 @@ tbody th { font-weight: 600; }
   .escenario .celular-monto { font-size: 2rem; margin-bottom: var(--e-2); }
   .escenario .celular dl { margin-bottom: var(--e-3); font-size: .9375rem; line-height: 1.4; }
   .escenario-vista { flex: 1; min-height: 0; position: relative; }
-  .prueba { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--e-16); align-items: center; }
+  .prueba { gap: var(--e-12); }
+  .demo-pestanas { display: none; }
+  .demo-par { display: grid; grid-template-columns: repeat(2, minmax(0, 21rem)); justify-content: center; gap: var(--e-16); }
+  .demo-lado[data-oculto] { display: block; }
+  .prueba-real { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); column-gap: var(--e-16); }
+  .prueba-real h4 { grid-column: 2; grid-row: 1; margin-top: 0; }
+  .prueba-real .requisitos { grid-column: 2; grid-row: 2; }
   .viaje { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--e-12); }
 }
 
