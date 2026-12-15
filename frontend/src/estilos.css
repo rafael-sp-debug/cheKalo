@@ -382,7 +382,7 @@ tbody th { font-weight: 600; }
 .v-verde { fill: var(--p-acento); }
 .v-boton { fill: var(--ambar); }
 .v-trazo-claro { fill: none; stroke: var(--superficie); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-.v-cobro { fill: var(--p-tinta); font-size: 9px; }
+.v-cobro { fill: var(--p-tinta); font-size: 8px; }
 .v-nota { fill: var(--superficie); stroke: var(--noche); stroke-width: 2; }
 .v-nota-raya { fill: none; stroke: var(--p-borde); stroke-width: 2; stroke-linecap: round; }
 .v-moneda { fill: var(--ambar-claro); stroke: var(--noche); stroke-width: 2; }
