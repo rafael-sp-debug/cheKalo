@@ -1,6 +1,10 @@
-# Componentes y servicios externos
+# Componentes previos, de terceros y servicios externos
 
 Todo lo que cheKalo usa y no escribimos nosotros. Las versiones son las fijadas en `requirements.txt` y `frontend/package.json`.
+
+## Componentes previos
+
+No hay. Todo el código, los textos y el diseño se hicieron para este hackatón: el repositorio empieza el 10 de diciembre de 2026.
 
 ## Servicios externos
 

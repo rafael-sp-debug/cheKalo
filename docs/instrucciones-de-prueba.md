@@ -1,10 +1,4 @@
-<!--
-BORRADOR para el portal de entrega. Máximo 1000 palabras (este comentario no cuenta: se borra al enviar).
-Antes de enviar:
-- Quitar este comentario.
-- Cambiar <página> y <bot> por los enlaces reales y probarlos desde un teléfono que nunca los abrió.
-- Seguir los pasos con alguien ajeno al equipo y corregir lo que no entienda.
-- Contar con: sed '/<!--/,/-->/d' docs/instrucciones-de-prueba.md | wc -w
+/d' docs/instrucciones-de-prueba.md | wc -w
 -->
 
 # Cómo probar cheKalo

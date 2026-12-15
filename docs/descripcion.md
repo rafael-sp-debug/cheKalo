@@ -1,9 +1,4 @@
-<!--
-BORRADOR para el portal de entrega. Máximo 500 palabras (este comentario no cuenta: se borra al enviar).
-Antes de enviar:
-- Quitar este comentario.
-- Confirmar cada punto marcado [comprobar] y borrar la marca, o quitar la frase si no se cumplió.
-- Contar con: sed '/<!--/,/-->/d' docs/descripcion.md | wc -w
+/d' docs/descripcion.md | wc -w
 -->
 
 # cheKalo
@@ -53,7 +48,7 @@ Hace falta Telegram y un banco con CoDi activo en el mismo número.
 
 ## Para quién es
 
-Proveedores pequeños y medianos que surten a tiendas de barrio, y tiendas que quieren pagar solo lo que recibieron, sin efectivo y con comprobante. [comprobar: qué dijeron las personas que lo probaron, citado con su permiso]
+Proveedores pequeños y medianos que surten a tiendas de barrio, y tiendas que quieren pagar solo lo que recibieron, sin efectivo y con comprobante.
 
 Lo que sigue: llevar el mismo recorrido a WhatsApp y emitir la factura por lo que de verdad llegó.
 

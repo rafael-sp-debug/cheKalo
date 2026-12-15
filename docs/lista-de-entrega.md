@@ -1,7 +1,9 @@
 # Lista de revisión antes de enviar
 
 La hace **la persona que no escribió los textos**, en orden, antes de tocar "Enviar" en el portal. Cierre oficial:
-**martes 15 de diciembre, 23:59, hora de la Ciudad de México**. Conviene enviar antes de las 20:00.
+**martes 15 de diciembre, 23:59, hora de la Ciudad de México**. Conviene enviar antes de las 20:00: el
+portal deja editar la entrega hasta el cierre. Las [reglas](https://hackatonmexico.com/reglas) dan por no entregado un
+proyecto al que le falte la demo, el video, los textos, la declaración de componentes o la lista de integrantes.
 
 ## 1. Revisión automática
 
@@ -27,8 +29,7 @@ Un teléfono o una ventana privada, sin sesión en GitHub, Telegram web ni Pey:
 
 - [ ] La página abre por HTTPS, sin avisos del navegador, y "Probar la demo" lleva al bot.
 - [ ] El video abre y se reproduce sin iniciar sesión. Dura 3:00 o menos.
-- [ ] El repositorio, o el acceso que pida el portal, abre para alguien de fuera. Si el repositorio es privado,
-      el jurado debe tener acceso antes del cierre.
+- [ ] Opcional: enlace al repositorio. Si es privado, dar acceso de lectura a la cuenta que indique el portal.
 - [ ] Ningún enlace pide permiso ni lleva a una página de inicio de sesión.
 
 ## 4. La demo, completa
@@ -39,10 +40,11 @@ Un teléfono o una ventana privada, sin sesión en GitHub, Telegram web ni Pey:
 
 ## 5. Textos que van al portal
 
-- [ ] La descripción y las instrucciones se pegan **sin** el comentario de borrador del inicio.
+- [ ] Los dos integrantes están registrados y vinculados al proyecto en pey.build antes del cierre; después no se puede
+      agregar a nadie.
+- [ ] `docs/componentes.md` se entrega como declaración de componentes previos y de terceros.
 - [ ] Solo se afirma lo comprobado: si algo no se probó con dinero real, la frase se quita.
-- [ ] Las opiniones de quienes lo probaron se citan con su permiso.
-- [ ] `docs/componentes.md` dice qué proveedor de IA se usa o que se va sin IA, y qué servidor.
+- [ ] Opcional: opiniones de quienes lo probaron, con su permiso.
 - [ ] No hay teléfonos, saldos, CLABE ni nombres de clientes en el video, las capturas ni los textos.
 - [ ] Nada sugiere respaldo de Pey ni de Banco de México.
 
@@ -50,4 +52,5 @@ Un teléfono o una ventana privada, sin sesión en GitHub, Telegram web ni Pey:
 
 - [ ] Captura del portal con la entrega registrada y su hora.
 - [ ] Dejar el servidor encendido y el monitor activo hasta que termine la evaluación.
+- [ ] No desplegar cambios importantes entre el cierre y el anuncio de resultados (19 de diciembre).
 - [ ] Si se cambia algo después del envío, anotarlo en el issue #12 con la hora.
