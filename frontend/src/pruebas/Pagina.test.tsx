@@ -206,14 +206,14 @@ describe("Lo que sigue", () => {
 });
 
 describe("Código", () => {
-  it("enlaza al repositorio y a los archivos que respaldan cada promesa", () => {
+  it("enlaza al repositorio y cada archivo, que dice qué hace", () => {
     simularRed({ "/api/publico/config": { json: { bot_usuario: null, video_url: null } }, ...SIN_PEDIDOS });
     render(<App />);
-    const seccion = within(screen.getByRole("region", { name: "Revisa tú las cuentas" }));
+    const seccion = within(screen.getByRole("region", { name: "El código está aquí" }));
     const repo = "https://github.com/rafael-sp-debug/cheKalo";
     expect(seccion.getByRole("link", { name: /Ver el código en GitHub/ })).toHaveAttribute("href", repo);
-    expect(seccion.getByRole("link", { name: /calculo\.py/ })).toHaveAttribute("href", `${repo}/blob/main/chekalo/pedidos/calculo.py`);
-    expect(seccion.getAllByRole("link")).toHaveLength(4);
+    expect(seccion.getByRole("link", { name: /Hace la cuenta.*calculo\.py/ })).toHaveAttribute("href", `${repo}/blob/main/chekalo/pedidos/calculo.py`);
+    expect(seccion.getAllByRole("link")).toHaveLength(7);
   });
 });
 
