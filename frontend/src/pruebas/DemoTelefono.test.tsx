@@ -36,10 +36,33 @@ describe("Demo simulada en el teléfono", () => {
     expect(within(log("tienda")).getByText("Pagado: $0.16 ✓")).toBeInTheDocument();
     expect(within(log()).getByText("La tienda pagó $0.16 ✓")).toBeInTheDocument();
 
+    // La tienda ve su comprobante, vuelve a pedir lo que faltó y los dos se califican.
+    const comprobante = within(log("tienda")).getByRole("group", { name: /Comprobante de pago/ });
+    expect(within(comprobante).getByText("$0.16")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Pedir lo que faltó" }));
+    for (const quien of ["tienda", "repartidor"] as const) {
+      expect(within(log(quien)).getByText("Refrescos: 2")).toBeInTheDocument();
+      expect(within(log(quien)).getByText("Galletas: 1")).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("button", { name: "Pedir lo que faltó" })).not.toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Calificar la entrega" }));
+    await u.click(screen.getByRole("button", { name: "5 de 5 estrellas" }));
+    expect(within(log()).getByText(/calificó la entrega: ★★★★★/)).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "4 de 5 estrellas" }));
+    expect(within(log("tienda")).getByText(/te calificó: ★★★★☆/)).toBeInTheDocument();
+
     const reinicio = screen.getByRole("button", { name: "Empezar de nuevo" });
     expect(reinicio).toHaveFocus();
     await u.click(reinicio);
     expect(screen.getByRole("button", { name: "Hubo un problema" })).toBeInTheDocument();
+  });
+
+  it("con todo completo no ofrece pedir faltantes", async () => {
+    const u = userEvent.setup();
+    render(<DemoTelefono pausa={0} />);
+    for (const n of ["Entrega completa", "Confirmar $0.19", "Aceptar y pagar $0.19", "Aprobar"]) await u.click(screen.getByRole("button", { name: n }));
+    expect(screen.queryByRole("button", { name: "Pedir lo que faltó" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Calificar la entrega" })).toHaveFocus();
   });
 
   it("si no llegó nada, el pedido se cancela en vez de cobrar $0", async () => {

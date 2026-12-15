@@ -407,6 +407,7 @@ async def documento(update, context, con, uid):
 
 @manejador
 async def boton_excel(update, context, con, uid):
+    _limpiar_paso(con, uid)
     _, paso = _contexto_actual(con, uid)
     if update.callback_query.data == "excel:no":
         _contexto(con, uid, None, None)
