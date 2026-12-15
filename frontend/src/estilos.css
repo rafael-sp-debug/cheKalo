@@ -364,7 +364,9 @@ tbody th { font-weight: 600; }
 .aviso-para { font-size: .8125rem; color: var(--p-tenue); }
 .aviso-banco .teclas { margin-top: var(--e-3); grid-template-columns: 1fr 1fr; }
 .demo-tel .nota-chat { text-align: center; }
-.prueba-real h4 { font-size: 1.0625rem; margin: var(--e-6) 0 var(--e-2); }
+.prueba-real { padding: var(--e-6); background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--r-md); }
+.prueba-real-cab { display: grid; gap: var(--e-4); }
+.prueba-real-cab p { margin: 0; color: var(--tenue); }
 
 /* Viaje del cobro */
 .viaje { display: grid; gap: var(--e-6); margin-top: var(--e-6); align-items: center; }
@@ -439,8 +441,9 @@ tbody th { font-weight: 600; }
 /* Prueba, pedidos, video */
 .prueba { display: grid; gap: var(--e-8); margin-top: var(--e-6); }
 .prueba h3 { font-size: 1.25rem; margin-bottom: var(--e-2); }
-.requisitos { margin: 0; padding-left: 1.2rem; }
-.requisitos li { margin-bottom: var(--e-2); }
+.requisitos { list-style: none; margin: var(--e-6) 0 0; padding: 0; display: grid; gap: var(--e-4) var(--e-8); }
+.requisitos li { padding-top: var(--e-3); border-top: 1px solid var(--linea); color: var(--tenue); }
+.requisitos strong { display: block; margin-bottom: var(--e-1); color: var(--tinta); }
 .pronto { font-weight: 600; padding: var(--e-3) var(--e-4); border: 1px solid var(--linea); border-radius: var(--r-ch); background: var(--superficie); display: inline-block; }
 .estado-lista { padding: var(--e-4); border: 1px solid var(--linea); border-radius: var(--r-md); background: var(--superficie); }
 .pedidos { list-style: none; margin: 0; padding: 0; background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--r-md); overflow: hidden; }
@@ -516,9 +519,9 @@ tbody th { font-weight: 600; }
   .demo-pestanas { display: none; }
   .demo-par { display: grid; grid-template-columns: repeat(2, minmax(0, 21rem)); justify-content: center; gap: var(--e-16); }
   .demo-lado[data-oculto] { display: block; }
-  .prueba-real { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); column-gap: var(--e-16); }
-  .prueba-real h4 { grid-column: 2; grid-row: 1; margin-top: 0; }
-  .prueba-real .requisitos { grid-column: 2; grid-row: 2; }
+  .prueba-real { padding: var(--e-8); }
+  .prueba-real-cab { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--e-8); }
+  .requisitos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .viaje { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--e-12); }
 }
 
