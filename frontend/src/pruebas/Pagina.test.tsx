@@ -200,7 +200,7 @@ describe("Lo que sigue", () => {
     render(<App />);
     const seccion = screen.getByRole("region", { name: "Lo que sigue" });
     expect(within(seccion).getByText(/Hoy funciona en Telegram, con botones o con palabras/)).toBeInTheDocument();
-    expect(within(seccion).getAllByRole("listitem")).toHaveLength(6);
+    expect(within(seccion).getAllByRole("listitem")).toHaveLength(5);
   });
 });
 

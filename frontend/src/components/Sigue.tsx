@@ -4,8 +4,7 @@ import { Escalonar, Hijo, Revelar } from "./Revelar";
 const PENDIENTES = [
   { titulo: "WhatsApp", texto: "El mismo recorrido, en la app que las tiendas ya usan." },
   { titulo: "Alta de proveedores en línea", texto: "Que cada proveedor se registre y conecte su cuenta sin ayuda del equipo." },
-  { titulo: "Historial e inventario", texto: "Lo que cada tienda pidió, recibió y le faltó, en un solo lugar." },
-  { titulo: "Recordatorio para volver a pedir", texto: "Avisar al proveedor qué pide más cada tienda, para ofrecérselo antes de que se acabe." },
+  { titulo: "Inventario de la tienda", texto: "Hoy el bot muestra lo que recibió. Falta saber cuánto le queda, para avisar antes de que se acabe." },
   { titulo: "Reporte de faltantes", texto: "Qué productos faltan o se dañan más, por ruta y por semana." },
   { titulo: "Factura correcta a la primera", texto: "Al confirmarse el pago, emitir la factura por lo que de verdad llegó, sin notas de crédito por faltantes." },
 ] as const;
