@@ -408,26 +408,36 @@ tbody th { font-weight: 600; }
   .recorrido-escritorio .paso > * { opacity: .85; transition: opacity var(--dur-normal) var(--curva); }
   .recorrido-escritorio .paso[data-activo="true"] > * { opacity: 1; }
   .escenario {
-    position: sticky; top: calc(var(--alto-cab) + var(--e-6)); height: min(40rem, calc(100vh - 8rem));
+    position: sticky; top: calc(var(--alto-cab) + var(--e-4)); height: min(46rem, calc(100vh - var(--alto-cab) - var(--e-8)));
     display: flex; flex-direction: column; gap: var(--e-4); padding: var(--e-4);
     background: var(--kraft); border: 1px solid var(--linea); border-radius: var(--r-lg); box-shadow: var(--sombra);
   }
   .escenario .pasos-caja { margin: 0; }
   .escenario .pasos a { min-height: 48px; }
   .escenario .chat-lista { gap: var(--e-2); }
-  .escenario .burbuja { padding: var(--e-1) var(--e-3); }
-  .escenario .nota-chat { margin-top: var(--e-2); font-size: .8125rem; line-height: 1.4; }
-  .escenario .telefono { width: auto; height: 100%; aspect-ratio: 9 / 18.5; max-width: 100%; }
+  .escenario .nota-chat { margin-top: var(--e-2); font-size: .875rem; line-height: 1.4; text-align: center; }
+  /* En los pasos el teléfono va ancho y alto: se prioriza que se lea bien sobre la proporción real. */
+  .escenario .telefono { width: min(100%, 23rem); height: 100%; aspect-ratio: auto; }
   .escenario .telefono-pantalla { height: 100%; aspect-ratio: auto; min-height: 0; }
+  .escenario .telefono-contenido { font-size: 1rem; line-height: 1.4; padding: var(--e-3); }
+  .escenario .chat-lista { gap: var(--e-2); }
   .escenario .chat, .escenario .celular-caja { height: 100%; display: flex; flex-direction: column; align-items: center; }
   .escenario .chat .telefono, .escenario .celular-caja .telefono { flex: 1; min-height: 0; }
-  .escenario .celular-cuerpo { padding: var(--e-3); }
-  .escenario .celular-monto { font-size: 1.75rem; margin-bottom: var(--e-1); }
-  .escenario .celular dl { margin-bottom: var(--e-3); font-size: .8125rem; line-height: 1.4; }
+  .escenario .chip { font-size: .8125rem; padding: 3px 10px; }
+  .escenario .celular-cuerpo { padding: var(--e-4); }
+  .escenario .celular-monto { font-size: 2rem; margin-bottom: var(--e-2); }
+  .escenario .celular dl { margin-bottom: var(--e-3); font-size: .9375rem; line-height: 1.4; }
   .escenario-vista { flex: 1; min-height: 0; position: relative; }
   .prueba { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--e-16); align-items: center; }
   .diagrama { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
   .diagrama .explica { order: 2; position: sticky; top: calc(var(--alto-cab) + var(--e-4)); }
+}
+
+/* Pantallas bajas (laptops): menos aire alrededor para que el teléfono quepa entero. */
+@media (min-width: 56rem) and (max-height: 760px) {
+  .escenario { gap: var(--e-2); padding: var(--e-3); }
+  .escenario .pasos a { min-height: 40px; }
+  .escenario .telefono-estado { height: 22px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
