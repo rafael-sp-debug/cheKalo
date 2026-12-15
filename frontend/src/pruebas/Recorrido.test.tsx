@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Conexion } from "../components/Conexion";
@@ -127,8 +127,12 @@ describe("Cómo viaja el cobro", () => {
       render(<Conexion />);
       await act(async () => {});
       expect(screen.getByText("Paso 1 de 7")).toBeInTheDocument();
+      const puntos = within(screen.getByRole("list", { name: "Pasos del cobro" })).getAllByRole("listitem");
+      expect(puntos[0]).toHaveAttribute("data-cargando");
       for (let i = 0; i < 8; i++) await act(async () => { vi.advanceTimersByTime(6500); });
       expect(screen.getByText("Paso 7 de 7")).toBeInTheDocument();
+      expect(puntos.filter((p) => p.hasAttribute("data-hecho"))).toHaveLength(6);
+      expect(puntos.some((p) => p.hasAttribute("data-cargando"))).toBe(false);
       fireEvent.click(screen.getByRole("button", { name: "Ver otra vez" }));
       expect(screen.getByText("Paso 1 de 7")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
