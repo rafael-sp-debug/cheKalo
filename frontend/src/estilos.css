@@ -430,13 +430,18 @@ tbody th { font-weight: 600; }
 .viaje-controles .boton:disabled { opacity: .45; cursor: default; }
 
 /* Cierre */
-.cierre { display: grid; gap: var(--e-4); }
-.nota-pedido { position: relative; background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--r-md); padding: var(--e-4) var(--e-4) 3.5rem; overflow: hidden; }
-.nota-fila { display: flex; justify-content: space-between; margin: 0 0 var(--e-2); }
+.cierre { display: grid; gap: var(--e-4); justify-items: center; }
+.cierre-ticket { filter: drop-shadow(0 8px 14px rgb(26 25 21 / .18)); }
+.cierre-ticket .ticket { rotate: none; padding-block: 1.75rem; }
 .sello-pagado {
-  position: absolute; right: var(--e-3); bottom: var(--e-2); padding: .1rem .6rem; color: var(--acento); border: 2px solid var(--acento); border-radius: var(--r-ch);
-  font-family: var(--mono); font-weight: 700; font-size: 1.4rem; text-transform: uppercase; letter-spacing: .08em; rotate: -6deg;
+  display: block; width: fit-content; margin: var(--e-3) auto 0; padding: .1rem .6rem; color: var(--p-acento); border: 2px solid var(--p-acento); border-radius: var(--r-ch);
+  font-family: var(--mono); font-weight: 700; font-size: 1.25rem; text-transform: uppercase; letter-spacing: .08em; rotate: -4deg;
 }
+/* En el escenario sobra alto: se reparte arriba y abajo. */
+.vista > .cierre { margin-block: auto; }
+.cierre-avisos { list-style: none; width: 100%; margin: 0; padding: 0; display: grid; gap: var(--e-2); }
+.cierre-aviso { padding: var(--e-3) var(--e-4); background: var(--superficie); border-left: 4px solid var(--p-acento); border-radius: var(--r-ch); color: var(--p-tinta); font-size: .9375rem; line-height: 1.4; }
+.cierre-aviso strong { display: block; }
 
 /* Prueba, pedidos, video */
 .prueba { display: grid; gap: var(--e-8); margin-top: var(--e-6); }
@@ -488,7 +493,7 @@ tbody th { font-weight: 600; }
 @media (min-width: 56rem) {
   :root { --margen: var(--e-8); --sep: var(--e-24); }
   .portada { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--e-16); padding-top: var(--e-16); }
-  .ticket-caja { justify-self: end; }
+  .portada .ticket-caja { justify-self: end; }
   .recorrido-escritorio { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--e-12); margin-top: var(--e-8); }
   .pasos-caja { margin-top: 0; }
   .paso { min-height: 70vh; display: flex; flex-direction: column; justify-content: center; padding: var(--e-8) 0; }
@@ -501,16 +506,16 @@ tbody th { font-weight: 600; }
   }
   .escenario .pasos-caja { margin: 0; }
   .escenario .pasos a { min-height: 48px; }
-  .escenario .chat-lista { gap: var(--e-2); }
-  .escenario .nota-chat { margin-top: var(--e-2); font-size: .875rem; line-height: 1.4; text-align: center; }
+    .escenario .nota-chat { margin-top: var(--e-2); font-size: .875rem; line-height: 1.4; text-align: center; }
   /* En los pasos el teléfono va ancho y alto: se prioriza que se lea bien sobre la proporción real. */
   .escenario .telefono { width: min(100%, 23rem); height: 100%; aspect-ratio: auto; }
   .escenario .telefono-pantalla { height: 100%; aspect-ratio: auto; min-height: 0; }
   .escenario .telefono-contenido { font-size: 1rem; line-height: 1.4; padding: var(--e-3); }
+  .cierre-avisos { grid-template-columns: 1fr 1fr; }
   .escenario .chat-lista { gap: var(--e-2); }
   .escenario .chat, .escenario .celular-caja { height: 100%; display: flex; flex-direction: column; align-items: center; }
   .escenario .chat .telefono, .escenario .celular-caja .telefono { flex: 1; min-height: 0; }
-  .escenario .chip { font-size: .8125rem; padding: 3px 10px; }
+  .escenario .chip { font-size: .8125rem; }
   .escenario .celular-cuerpo { padding: var(--e-4); }
   .escenario .celular-monto { font-size: 2rem; margin-bottom: var(--e-2); }
   .escenario .celular dl { margin-bottom: var(--e-3); font-size: .9375rem; line-height: 1.4; }
@@ -530,6 +535,9 @@ tbody th { font-weight: 600; }
   .escenario { gap: var(--e-2); padding: var(--e-3); }
   .escenario .pasos a { min-height: 40px; }
   .escenario .telefono-estado { height: 22px; }
+  .escenario .telefono-contenido { font-size: .875rem; padding: var(--e-2); }
+  .cierre { gap: var(--e-3); }
+  .cierre-ticket .ticket { padding-block: 1.25rem; font-size: .875rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -547,9 +555,8 @@ tbody th { font-weight: 600; }
 
 /* Mensajes compactos del chat */
 .linea-total { margin-top: 2px; font-weight: 700; }
-.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.chips { display: grid; gap: 4px; margin-top: var(--e-2); }
 .chip {
-  padding: 2px 8px; font-size: .75rem; font-weight: 600; color: var(--p-acento);
-  border: 1px solid var(--p-linea); border-radius: 999px; background: var(--fondo);
+  padding: 4px 12px; font-size: .75rem; font-weight: 600; text-align: center; color: var(--p-acento);
+  border: 1px solid var(--p-linea); border-radius: var(--r-ch); background: var(--fondo);
 }
-.burbuja.repartidor .chip { background: var(--p-acento); border-color: var(--p-acento); color: var(--superficie); }
