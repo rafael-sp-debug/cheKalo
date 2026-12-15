@@ -5,6 +5,7 @@ import { Prueba } from "./components/Prueba";
 import { PedidosDemo } from "./components/PedidosDemo";
 import { Conexion } from "./components/Conexion";
 import { Recorrido } from "./components/Recorrido";
+import { Sigue } from "./components/Sigue";
 import { Video } from "./components/Video";
 import { leerConfig } from "./lib/api";
 import { useRemoto } from "./lib/useRemoto";
@@ -23,13 +24,14 @@ export function App() {
           <Video url={config.estado === "listo" ? config.datos.videoUrl : null} />
           <Prueba config={config} recargar={recargar} />
           <PedidosDemo />
+          <Sigue />
         </main>
         <Revelar as="footer" className="pie">
           <p className="pie-titulo">Hackatón México 2026 · proyecto en construcción</p>
           <ul>
             <li>El dinero va directo de la tienda a la cuenta del proveedor; cheKalo nunca lo guarda.</li>
             <li>Cada pago lo aprueba la tienda en su banco, y solo se mandan cobros a tiendas que aceptaron recibirlos.</li>
-            <li>El total lo calcula el código y lo confirma una persona; la IA solo interpreta mensajes y la foto es evidencia.</li>
+            <li>El total lo calcula el código y lo confirma una persona; la foto es evidencia y no lo cambia.</li>
           </ul>
         </Revelar>
       </MotionConfig>

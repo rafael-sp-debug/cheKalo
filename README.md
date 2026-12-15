@@ -25,11 +25,11 @@ Un pedido de ejemplo, paso a paso, tal como lo cuenta la página. En la demo cad
 <table>
   <tr>
     <td width="50%"><img src="docs/img/paso-1.png" alt="Paso 1: el bot muestra el pedido de ejemplo"></td>
-    <td width="50%"><img src="docs/img/paso-2.png" alt="Paso 2: el repartidor escribe lo que faltó y el bot arma el desglose"></td>
+    <td width="50%"><img src="docs/img/paso-2.png" alt="Paso 2: el repartidor marca lo que faltó con botones y el bot arma el desglose"></td>
   </tr>
   <tr>
     <td><b>1. Llega.</b> El bot muestra lo que el proveedor mandó en la nota; el repartidor elige entre entrega completa o un problema.</td>
-    <td><b>2. Faltante.</b> El repartidor lo escribe con sus palabras. El bot arma el desglose por artículo y pide confirmar.</td>
+    <td><b>2. Faltante.</b> El repartidor toca un botón por cada pieza que faltó o llegó dañada. El bot arma el desglose por artículo y pide confirmar.</td>
   </tr>
   <tr>
     <td><img src="docs/img/paso-3.png" alt="Paso 3: caja con evidencia"></td>
@@ -73,7 +73,7 @@ Con precios reales el mismo pedido se ve así:
 
 - El dinero va directo de la tienda a la cuenta del proveedor; cheKalo nunca lo guarda.
 - Cada pago lo aprueba la tienda en su banco. CoDi no hace cargos automáticos.
-- La IA interpreta mensajes, pero no decide montos: el total lo calcula el código y lo confirma una persona.
+- El total lo calcula el código y lo confirma una persona.
 - La foto es evidencia; no cambia el total por sí sola.
 - Solo se envían cobros a tiendas que aceptaron recibirlos. El bot toma el número del contacto que la persona
   comparte; nunca se escribe a mano.
@@ -94,14 +94,21 @@ La página lista los diez pedidos de demo más recientes, sin nombres ni teléfo
 |---|---|
 | Cliente de Pey, cobros, aviso de pago y conciliador | Hecho y probado con dobles |
 | Pedidos desde Excel, accesos de tienda y repartidor | Hecho |
-| Bot de Telegram con ajuste, foto y cobro | Hecho; falta probarlo con el bot real |
+| Bot de Telegram con ajuste, foto y cobro | Hecho; funciona con el bot real hasta pedir el cobro |
 | Demo para el jurado | Hecha |
 | Página pública y panel interno | Hechos |
-| Despliegue | Guía lista y simulada; falta el servidor |
+| Despliegue | Hecho: [chekalo.duckdns.org](https://chekalo.duckdns.org) |
 | Primer cobro real de $0.01 y pruebas con personas | Pendiente |
 
-**Si alcanza el tiempo:** QR por pedido, notas de voz, WhatsApp y ventas a consignación.
-**Después:** códigos por caja, facturación, crédito, inventario y rutas.
+## Lo que sigue
+
+Hoy funciona en Telegram, con botones y cobro por CoDi. Esto es lo que queremos agregar:
+
+- **WhatsApp:** el mismo recorrido, en la app que las tiendas ya usan.
+- **Contarlo con tus palabras:** escribir "faltaron 2 refrescos" y que el bot lo entienda. El total lo seguirá
+  calculando el código y confirmando una persona.
+- **Alta de proveedores en línea:** que cada proveedor se registre y conecte su cuenta sin ayuda del equipo.
+- **Reporte de faltantes:** qué productos faltan o se dañan más, por ruta y por semana.
 
 ## Página pública
 

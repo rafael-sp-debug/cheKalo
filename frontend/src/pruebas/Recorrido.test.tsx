@@ -19,6 +19,11 @@ function simularAncho(escritorio: boolean) {
 }
 beforeEach(() => simularAncho(false));
 
+// La animación cambia el DOM en cada cuadro y waitFor revisa en cada cambio: getByText arma un
+// error con todo el árbol cada vez y vuelve lenta la prueba. Comparar texto es barato.
+const esperarTotal = (texto: string) =>
+  waitFor(() => { if (!document.body.textContent?.includes(texto)) throw new Error(`Falta: ${texto}`); }, { timeout: 4000 });
+
 describe("Recorrido", () => {
   it("el paso activo sigue al bloque que cruza la línea media", () => {
     simularAncho(true);
@@ -29,14 +34,14 @@ describe("Recorrido", () => {
     act(() => fijarVisible(bloque(2), true));
     expect(screen.getByRole("link", { name: "Paso 2: Faltante" })).toHaveAttribute("aria-current", "step");
     expect(screen.getByRole("link", { name: "Paso 1: Llega" })).not.toHaveAttribute("aria-current");
-    expect(aviso()).toHaveTextContent("Paso 2 de 6: Cuenta lo que faltó, con sus palabras");
+    expect(aviso()).toHaveTextContent("Paso 2 de 6: Marca lo que faltó con botones");
   });
 
   it("los 6 títulos y el mensaje del repartidor existen sin simular scroll", () => {
     fijarVisibilidadPorDefecto(false);
     render(<Recorrido />);
     expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(6);
-    expect(screen.getByText("faltaron 2 refrescos y 1 galleta llegó rota")).toBeInTheDocument();
+    expect(screen.getByText("Faltó 1 refresco ×2")).toBeInTheDocument();
   });
 
   it("el total no baja hasta que el paso 4 se ve, y con precios reales llega a $2,250", async () => {
@@ -48,12 +53,12 @@ describe("Recorrido", () => {
     expect(screen.queryByText("Total a cobrar: $0.16")).not.toBeInTheDocument();
 
     act(() => fijarVisible(bloque(4).querySelector(".paso-vista")!, true));
-    await waitFor(() => expect(screen.getByText("Total a cobrar: $0.16")).toBeInTheDocument(), { timeout: 3000 });
+    await esperarTotal("Total a cobrar: $0.16");
 
     await u.click(screen.getByRole("switch", { name: /precios reales/ }));
     expect(screen.getByText("Pedido original").nextElementSibling).toHaveTextContent("$2,730");
-    await waitFor(() => expect(screen.getByText("Total a cobrar: $2,250")).toBeInTheDocument(), { timeout: 3000 });
-  });
+    await esperarTotal("Total a cobrar: $2,250");
+  }, 10_000);
 
   it("en escritorio la tabla del paso 4 no existe hasta que está activo y entonces el total baja a $0.16", async () => {
     simularAncho(true);
@@ -62,7 +67,7 @@ describe("Recorrido", () => {
     expect(screen.queryByText("A cobrar")).not.toBeInTheDocument();
     act(() => fijarVisible(bloque(4), true));
     expect(screen.getByText("A cobrar").nextElementSibling).toHaveTextContent("$0.19");
-    await waitFor(() => expect(screen.getByText("Total a cobrar: $0.16")).toBeInTheDocument(), { timeout: 3000 });
+    await esperarTotal("Total a cobrar: $0.16");
   });
 
   it("en móvil la barra es un índice de enlaces sin paso activo", () => {
@@ -95,10 +100,10 @@ describe("Recorrido", () => {
     fijarVisibilidadPorDefecto(false);
     render(<Recorrido />);
     expect(screen.getAllByRole("list", { name: "Pasos del recorrido" })).toHaveLength(1);
-    expect(screen.queryAllByText("faltaron 2 refrescos y 1 galleta llegó rota")).toHaveLength(0);
+    expect(screen.queryAllByText("Faltó 1 refresco ×2")).toHaveLength(0);
 
     act(() => fijarVisible(bloque(2), true));
-    expect(screen.getAllByText("faltaron 2 refrescos y 1 galleta llegó rota")).toHaveLength(1);
+    expect(screen.getAllByText("Faltó 1 refresco ×2")).toHaveLength(1);
     expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(6);
     expect(aviso()).toHaveTextContent("Paso 2 de 6");
   });
