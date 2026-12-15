@@ -1,6 +1,6 @@
 """Servicio de cobros: un pedido aceptado produce un solo cobro vivo.
 
-Orden de `cobrar_pedido`: devolver el cobro vivo; revisar en Pey los intentos anteriores;
+Orden de un cobro, por push o por QR: devolver el cobro vivo; revisar en Pey los intentos anteriores;
 transacción que valida e inserta CREADO; POST sin transacción abierta; transacción con el
 resultado. Nunca se mantiene una transacción de SQLite abierta durante un `await`.
 """
@@ -18,6 +18,7 @@ from chekalo import contrato as c
 from chekalo import eventos
 from chekalo.cobros.pey import (MONTO_MAXIMO_PESOS, PeyCliente, PeyError, PeyIncierto, PeyRechazo,
                                 Transaccion)
+from chekalo.codigo import concepto_de_cobro
 from chekalo.config import Config
 from chekalo.db import conectar, transaccion
 
@@ -36,7 +37,11 @@ INTENTOS_POR_PEDIDO = 5
 # Tope aparte que sí cuenta los FALLIDO, para no martillar a Pey con rechazos.
 INTENTOS_TOTALES_POR_PEDIDO = 10
 VERIFICACIONES_POR_TIENDA = 3
-# Misma regla que valida `PeyCliente.enviar_push`; aquí se comprueba antes de insertar el cobro.
+# Rechazo sin documentar: antes de abrir otro cobro se busca ese intento en Pey.
+_RECHAZO_DUDOSO = "CREATE_CODI_PN_ERROR"
+# El banco puede confirmar un poco después del vencimiento.
+GRACIA_VENCIMIENTO_SEGUNDOS = 120
+# Misma regla que valida `PeyCliente`; aquí se comprueba antes de insertar el cobro.
 _TELEFONO = re.compile(r"[0-9]{10}")
 _CONCEPTO = re.compile(r"[A-Za-z0-9 ]{1,40}")
 _COBRO_ID_MAXIMO = 8_999_999
@@ -58,10 +63,12 @@ def a_cobro(f: sqlite3.Row) -> c.Cobro:
 
 
 def registrar_pago(con: sqlite3.Connection, cobro_id: int, transaction_id: str,
-                   monto_centavos: int, pagado_en: int) -> str:
+                   monto_centavos: int, pagado_en: int, *,
+                   clave_rastreo: Optional[str] = None) -> str:
     """Única función que marca PAGADO. Corre en la transacción de quien llama.
 
-    Devuelve "APLICADO", "REPETIDO" (ya estaba pagado) o "REVISION" (no se marcó pagado).
+    Devuelve "APLICADO" (también si es un segundo pago del mismo cobro, que solo se avisa),
+    "REPETIDO" (ya estaba registrado) o "REVISION" (no se marcó pagado).
     """
     if not con.in_transaction:
         raise RuntimeError("registrar_pago exige una transacción abierta")
@@ -69,7 +76,11 @@ def registrar_pago(con: sqlite3.Connection, cobro_id: int, transaction_id: str,
     if f is None:
         raise LookupError(f"cobro {cobro_id} no existe")
     if f["estado"] == "PAGADO":
-        return "REPETIDO"
+        if f["tipo"] != "PEDIDO" or transaction_id == f["pey_transaction_id"]:
+            return "REPETIDO"
+        nuevo = _emitir_una_vez(con, c.TipoEvento.PAGO_DUPLICADO, f,
+                                {"monto_centavos": monto_centavos, "transaccion": transaction_id})
+        return "APLICADO" if nuevo else "REPETIDO"
     motivo = None
     if monto_centavos != f["monto_centavos"]:
         motivo = f"monto distinto: esperado {f['monto_centavos']}, recibido {monto_centavos}"
@@ -82,6 +93,9 @@ def registrar_pago(con: sqlite3.Connection, cobro_id: int, transaction_id: str,
     con.execute("UPDATE cobros SET estado='PAGADO', pagado_en=?, actualizado_en=?,"
                 " pey_transaction_id=COALESCE(pey_transaction_id, ?) WHERE id=?",
                 (pagado_en, pagado_en, transaction_id, cobro_id))
+    if clave_rastreo:
+        con.execute("INSERT OR IGNORE INTO cobros_rastreo (cobro_id, clave_rastreo) VALUES (?,?)",
+                    (cobro_id, clave_rastreo))
     if f["tipo"] == "VERIFICACION":
         con.execute("UPDATE tiendas SET verificada_en=COALESCE(verificada_en, ?) WHERE id=?",
                     (pagado_en, f["tienda_id"]))
@@ -108,14 +122,44 @@ def registrar_pago(con: sqlite3.Connection, cobro_id: int, transaction_id: str,
 
 
 def _revision(con: sqlite3.Connection, f: sqlite3.Row, motivo: str) -> None:
-    datos = {"motivo": motivo}
-    ya = con.execute("SELECT 1 FROM eventos WHERE tipo=? AND cobro_id=? AND datos=?",
-                     (c.TipoEvento.REVISION_MANUAL.value, f["id"],
-                      json.dumps(datos, sort_keys=True))).fetchone()
-    if ya is None:  # el mismo aviso repetido por webhook o conciliador no se duplica
-        eventos.emitir(con, c.TipoEvento.REVISION_MANUAL, pedido_id=f["pedido_id"],
-                       tienda_id=f["tienda_id"], cobro_id=f["id"], datos=datos)
+    _emitir_una_vez(con, c.TipoEvento.REVISION_MANUAL, f, {"motivo": motivo})
     log.warning("cobro %s requiere revision manual: %s", f["id"], motivo)
+
+
+def _emitir_una_vez(con: sqlite3.Connection, tipo: c.TipoEvento, f: sqlite3.Row,
+                    datos: dict[str, c.ValorDato]) -> bool:
+    """False si ya existía: el mismo aviso repetido por webhook o conciliador no se duplica."""
+    if con.execute("SELECT 1 FROM eventos WHERE tipo=? AND cobro_id=? AND datos=?",
+                   (tipo.value, f["id"], json.dumps(datos, sort_keys=True))).fetchone():
+        return False
+    eventos.emitir(con, tipo, pedido_id=f["pedido_id"], tienda_id=f["tienda_id"],
+                   cobro_id=f["id"], datos=datos)
+    return True
+
+
+async def pagos_de_qr(pey: PeyCliente, f: sqlite3.Row, qr_id: str) -> list[Transaccion]:
+    """Pagos `PAID` del QR de ese cobro, del más viejo al más nuevo."""
+    try:
+        txs = await pey.transacciones_de_qr(qr_id)
+    except PeyRechazo as e:
+        if e.tipo != "NOT_FOUND":
+            raise
+        # shortcut: por clave solo se ve la transacción más nueva; basta mientras la lista del QR
+        # funcione. Si en producción responde 404, buscar todas las de la clave.
+        tx = await pey.buscar_por_clave(f["clave"], f["creado_en"])
+        txs = [] if tx is None else [tx]
+    return sorted((t for t in txs if t.estado == "PAID"), key=lambda t: (t.pagado_en or t.creado_en, t.id))
+
+
+async def registrar_pagos_de_qr(con: sqlite3.Connection, pey: PeyCliente, f: sqlite3.Row, qr_id: str,
+                                reloj: Callable[[], int]) -> list[str]:
+    """Busca y registra todos los pagos del QR; el segundo sale como duplicado. [] si no hay pagos."""
+    pagos = await pagos_de_qr(pey, f, qr_id)
+    if not pagos:
+        return []
+    with transaccion(con):
+        return [registrar_pago(con, f["id"], t.id, monto_pagado(t), t.pagado_en or reloj(),
+                               clave_rastreo=t.clave_rastreo) for t in pagos]
 
 
 class ServicioCobros:
@@ -124,10 +168,14 @@ class ServicioCobros:
         self.config, self.pey, self.reloj = config, pey, reloj
 
     async def cobrar_pedido(self, pedido_id: int, solicitado_por: int) -> c.Cobro:
-        return await self._cobrar("PEDIDO", None, pedido_id, solicitado_por)
+        return await self._cobrar("PEDIDO", None, pedido_id, solicitado_por, "PUSH")
+
+    async def cobrar_con_qr(self, pedido_id: int, solicitado_por: int) -> c.Cobro:
+        """Mismas reglas que `cobrar_pedido`. La imagen queda en `cobros_qr`."""
+        return await self._cobrar("PEDIDO", None, pedido_id, solicitado_por, "QR")
 
     async def verificar_tienda(self, tienda_id: int, solicitado_por: int) -> c.Cobro:
-        return await self._cobrar("VERIFICACION", tienda_id, None, solicitado_por)
+        return await self._cobrar("VERIFICACION", tienda_id, None, solicitado_por, "PUSH")
 
     def ultimo_cobro(self, pedido_id: int) -> Optional[c.Cobro]:
         con = conectar(self.config.ruta_bd)
@@ -139,7 +187,7 @@ class ServicioCobros:
             con.close()
 
     async def _cobrar(self, tipo: str, tienda_id: Optional[int], pedido_id: Optional[int],
-                      solicitado_por: int) -> c.Cobro:
+                      solicitado_por: int, canal: str) -> c.Cobro:
         con = conectar(self.config.ruta_bd)
         try:
             ctx, vivo = self._validar(con, tipo, tienda_id, pedido_id, solicitado_por)
@@ -147,10 +195,12 @@ class ServicioCobros:
                 return a_cobro(vivo)
             if not self.config.cobros_activos:
                 raise c.CobrosDesactivados("COBROS_ACTIVOS=0")
-            await self._revisar_previos(con, tipo, ctx["tienda_id"], pedido_id)
-            fila, creado = self._crear(con, tipo, ctx["tienda_id"], pedido_id, solicitado_por)
+            revisados = await self._revisar_previos(con, tipo, ctx["tienda_id"], pedido_id)
+            fila, creado = self._crear(con, tipo, ctx["tienda_id"], pedido_id, solicitado_por, revisados)
             if not creado:
                 return a_cobro(fila)
+            if canal == "QR":
+                return await self._enviar_qr(con, fila, ctx)
             return await self._enviar(con, fila, ctx)
         finally:
             con.close()
@@ -205,44 +255,70 @@ class ServicioCobros:
             "SELECT * FROM cobros WHERE tipo=? AND tienda_id=? AND pedido_id IS ?"
             " AND estado IN ('CREADO','ENVIADO','INCIERTO')", (tipo, tienda_id, pedido_id)).fetchone()
 
+    @staticmethod
+    def _previos(con: sqlite3.Connection, tipo: str, tienda_id: int,
+                 pedido_id: Optional[int]) -> list[sqlite3.Row]:
+        """Intentos cerrados que todavía podrían aparecer pagados en Pey."""
+        return con.execute(
+            "SELECT k.*, q.qr_id FROM cobros k LEFT JOIN cobros_qr q ON q.cobro_id = k.id"
+            " WHERE k.tipo=? AND k.tienda_id=? AND k.pedido_id IS ?"
+            " AND (k.estado='VENCIDO' OR (k.estado='FALLIDO' AND k.error_codigo=?)) ORDER BY k.id",
+            (tipo, tienda_id, pedido_id, _RECHAZO_DUDOSO)).fetchall()
+
     async def _revisar_previos(self, con: sqlite3.Connection, tipo: str, tienda_id: int,
-                               pedido_id: Optional[int]) -> None:
-        previos = con.execute(
-            "SELECT * FROM cobros WHERE tipo=? AND tienda_id=? AND pedido_id IS ?"
-            " AND estado='VENCIDO' ORDER BY id", (tipo, tienda_id, pedido_id)).fetchall()
+                               pedido_id: Optional[int]) -> set[int]:
+        """Devuelve los ids revisados; lanza si alguno está pagado o aún podría pagarse."""
+        previos = self._previos(con, tipo, tienda_id, pedido_id)
         for f in previos:
             try:
-                if f["pey_transaction_id"]:
-                    tx = await self.pey.consultar(f["pey_transaction_id"])
+                if f["qr_id"]:
+                    resultados = await registrar_pagos_de_qr(con, self.pey, f, f["qr_id"], self.reloj)
                 else:
-                    tx = await self.pey.buscar_por_clave(f["clave"], f["creado_en"])
+                    resultados = await self._revisar_push(con, f)
             except PeyError as e:
                 # Sin poder revisar no se abre otro cobro: podría pagarse dos veces.
                 raise c.PeyNoDisponible(f"no se pudo revisar el cobro {f['id']}: {e}") from e
-            if tx is None or tx.estado != "PAID":
+            if not resultados:
                 continue
-            ahora = self.reloj()
-            with transaccion(con):
-                resultado = registrar_pago(con, f["id"], tx.id, monto_pagado(tx),
-                                           tx.pagado_en or ahora)
-            if resultado == "REVISION":
+            if all(r == "REVISION" for r in resultados):
                 # shortcut: sin destrabe; cada nuevo toque vuelve a lanzar esto. Hace falta revision
                 # humana desde el panel (tarea 009), que resuelva el pago y cierre el pedido.
                 raise c.PedidoNoCobrable(f"el pago del cobro {f['id']} requiere revision manual")
             if tipo == "VERIFICACION":
                 raise c.TiendaYaVerificada(str(tienda_id))
             raise c.PedidoYaPagado(str(pedido_id))
+        return {f["id"] for f in previos}
 
-    def _crear(self, con: sqlite3.Connection, tipo: str, tienda_id: int,
-               pedido_id: Optional[int], solicitado_por: int) -> tuple[sqlite3.Row, bool]:
+    async def _revisar_push(self, con: sqlite3.Connection, f: sqlite3.Row) -> list[str]:
+        if f["pey_transaction_id"]:
+            tx = await self.pey.consultar(f["pey_transaction_id"])
+        else:
+            tx = await self.pey.buscar_por_clave(f["clave"], f["creado_en"])
+        ahora = self.reloj()
+        if tx is None:
+            return []
+        if tx.estado != "PAID":
+            if f["estado"] == "FALLIDO" and ahora <= f["vence_en"] + GRACIA_VENCIMIENTO_SEGUNDOS:
+                raise c.PeyNoDisponible(f"el cobro {f['id']} fue rechazado pero aun podria pagarse")
+            return []
+        with transaccion(con):
+            return [registrar_pago(con, f["id"], tx.id, monto_pagado(tx), tx.pagado_en or ahora,
+                                   clave_rastreo=tx.clave_rastreo)]
+
+    def _crear(self, con: sqlite3.Connection, tipo: str, tienda_id: int, pedido_id: Optional[int],
+               solicitado_por: int, revisados: set[int]) -> tuple[sqlite3.Row, bool]:
         """Valida de nuevo, aplica límites e inserta CREADO. False: ya había uno vivo."""
         with transaccion(con):
             ctx, vivo = self._validar(con, tipo, tienda_id, pedido_id, solicitado_por)
             if vivo is not None:
                 return vivo, False
+            # Otra llamada pudo crear y perder un intento mientras esta revisaba los anteriores.
+            if any(f["id"] not in revisados for f in self._previos(con, tipo, tienda_id, pedido_id)):
+                raise c.PeyNoDisponible("hay un intento nuevo sin revisar")
             self._aplicar_limites(con, tipo, pedido_id, solicitado_por, ctx)
             proximo_id = con.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM cobros").fetchone()[0]
-            _datos_de_envio(ctx, pedido_id, proximo_id)
+            clave = str(uuid.uuid4())
+            _datos_de_envio(ctx, concepto_de_cobro(pedido_id, clave), proximo_id)
             ahora = self.reloj()
             intento = con.execute(
                 "SELECT COUNT(*) FROM cobros WHERE tipo=? AND tienda_id=? AND pedido_id IS ?",
@@ -251,7 +327,7 @@ class ServicioCobros:
                 "INSERT INTO cobros (clave, tipo, tienda_id, pedido_id, solicitado_por, intento,"
                 " monto_centavos, num_ref, estado, vence_en, creado_en, actualizado_en)"
                 " VALUES (?,?,?,?,?,?,?,?,'CREADO',?,?,?)",
-                (str(uuid.uuid4()), tipo, ctx["tienda_id"], pedido_id, solicitado_por, intento,
+                (clave, tipo, ctx["tienda_id"], pedido_id, solicitado_por, intento,
                  ctx["monto"], "1000000", ahora + TIMEOUT_HTTP_SEGUNDOS + EXPIRACION_SEGUNDOS,
                  ahora, ahora)).lastrowid
             # El id solo se conoce tras insertar; num_ref = 1000000 + id.
@@ -303,7 +379,7 @@ class ServicioCobros:
                 raise _limite("verificaciones por tienda", primero, ahora)
 
     async def _enviar(self, con: sqlite3.Connection, fila: sqlite3.Row, ctx: dict) -> c.Cobro:
-        concepto = _concepto(fila["pedido_id"])
+        concepto = concepto_de_cobro(fila["pedido_id"], fila["clave"])
         estado, ids, error = "ENVIADO", None, None
         try:
             r = await self.pey.enviar_push(
@@ -338,21 +414,46 @@ class ServicioCobros:
                             (estado, error, ahora, fila["id"]))
             return a_cobro(con.execute("SELECT * FROM cobros WHERE id=?", (fila["id"],)).fetchone())
 
+    async def _enviar_qr(self, con: sqlite3.Connection, fila: sqlite3.Row, ctx: dict) -> c.Cobro:
+        """INCIERTO con fila en `cobros_qr` si hay imagen; con cualquier fallo, FALLIDO: un código
+        que nadie vio no se puede pagar."""
+        try:
+            qr = await self.pey.crear_qr(
+                cobro_id=fila["id"], cobro_clave=fila["clave"], monto_centavos=fila["monto_centavos"],
+                concepto=concepto_de_cobro(fila["pedido_id"], fila["clave"]),
+                bank_account_id=ctx["cuenta"])
+            ahora = self.reloj()
+            with transaccion(con):
+                n = con.execute("UPDATE cobros SET estado='INCIERTO', vence_en=?, actualizado_en=?"
+                                " WHERE id=? AND estado IN ('CREADO','INCIERTO')",
+                                (ahora + EXPIRACION_SEGUNDOS, ahora, fila["id"])).rowcount
+                if n == 1:
+                    con.execute("INSERT INTO cobros_qr (cobro_id, qr_id, imagen) VALUES (?,?,?)",
+                                (fila["id"], qr.qr_id, qr.imagen))
+        except Exception as e:
+            if isinstance(e, PeyError):
+                error = e.tipo or e.codigo
+                log.warning("cobro %s: no se pudo crear el QR: %s", fila["id"], error)
+            else:
+                error = "ERROR_INESPERADO"
+                log.exception("cobro %s: fallo inesperado al crear el QR", fila["id"])
+            with transaccion(con):
+                con.execute("UPDATE cobros SET estado='FALLIDO', error_codigo=?, actualizado_en=?"
+                            " WHERE id=? AND estado IN ('CREADO','INCIERTO')",
+                            (error, self.reloj(), fila["id"]))
+        return a_cobro(con.execute("SELECT * FROM cobros WHERE id=?", (fila["id"],)).fetchone())
+
 
 def _limite(que: str, primero: Optional[int], ahora: int) -> c.LimiteExcedido:
     espera = max(1, (primero or ahora) + VENTANA_SEGUNDOS - ahora)
     return c.LimiteExcedido(f"limite de {que} en 24 h", espera)
 
 
-def _concepto(pedido_id: Optional[int]) -> str:
-    return f"Pedido {pedido_id}" if pedido_id else "Verificacion de tienda"
-
-
-def _datos_de_envio(ctx: dict, pedido_id: Optional[int], cobro_id: int) -> None:
-    """Rechaza antes de insertar lo que `enviar_push` rechazaría con ValueError."""
+def _datos_de_envio(ctx: dict, concepto: str, cobro_id: int) -> None:
+    """Rechaza antes de insertar lo que `PeyCliente` rechazaría con ValueError."""
     if not _TELEFONO.fullmatch(ctx["telefono"]):
         raise c.PedidoNoCobrable("el telefono de la tienda no tiene 10 digitos")
-    if not _CONCEPTO.fullmatch(_concepto(pedido_id)):
+    if not _CONCEPTO.fullmatch(concepto):
         raise c.PedidoNoCobrable("el concepto del cobro no es valido para Pey")
     if not 1 <= cobro_id <= _COBRO_ID_MAXIMO:
         raise c.PedidoNoCobrable("el id del cobro no cabe en los 7 digitos de numRef")

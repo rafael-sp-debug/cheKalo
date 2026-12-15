@@ -6,10 +6,11 @@ que el cobro no salió; `PeyIncierto` no garantiza nada y obliga a buscar por cl
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import decimal
 from decimal import Decimal
 from typing import Any, Optional
@@ -27,19 +28,30 @@ PAGINAS_MAXIMAS = 5
 # La lista se recorre hasta transacciones creadas 5 minutos antes del cobro buscado.
 MARGEN_BUSQUEDA_SEGUNDOS = 300
 MONTO_MAXIMO_PESOS = 1_000_000
+IMAGEN_MAXIMA_BYTES = 1024 * 1024
 
 _CONCEPTO = re.compile(r"[A-Za-z0-9 ]{1,40}")
 _TELEFONO = re.compile(r"[0-9]{10}")
 _DIGITOS_LARGOS = re.compile(r"\d{10,}")
+_CLAVE_RASTREO = re.compile(r"[A-Za-z0-9]{1,40}")
+_FIRMA_PNG = b"\x89PNG\r\n\x1a\n"
 _ESTADOS = ("PENDING", "PAID")
 
 # Tipos de error 4xx documentados por endpoint en el OpenAPI; un 4xx fuera de ellos puede venir
 # de un intermediario que ya reenvió la petición.
 _RECHAZOS_PUSH = frozenset({
     "INVALID_REQUEST", "INCOMPLETE_PARAMETERS", "INVALID_PARAMETER", "INVALID_AMOUNT",
-    "INVALID_STATE", "PEY_CONSISTENCY_ERROR", "BAD_REQUEST"})
+    "INVALID_STATE", "PEY_CONSISTENCY_ERROR", "BAD_REQUEST",
+    # Observado en producción con 400 y sin cobro; no está documentado. `servicio` lo busca por
+    # clave antes de abrir otro.
+    "CREATE_CODI_PN_ERROR"})
+_RECHAZOS_QR = frozenset({
+    "INVALID_REQUEST", "PEY_CONSISTENCY_ERROR", "INVALID_STATE", "INVALID_AMOUNT",
+    "INVALID_PARAMETER"})
 _RECHAZOS_CONSULTA = frozenset({"INCOMPLETE_PARAMETERS", "INVALID_REQUEST", "NOT_FOUND"})
 _RECHAZOS_LISTA = frozenset({"INVALID_PARAMETERS", "INVALID_REQUEST"})
+_RECHAZOS_LISTA_QR = frozenset({
+    "INVALID_REQUEST", "INCOMPLETE_PARAMETERS", "INVALID_PARAMETERS", "NOT_FOUND"})
 _LIMITE = "CALL_LIMIT_REACHED"
 
 
@@ -85,6 +97,12 @@ class PushEnviado:
 
 
 @dataclass(frozen=True)
+class QrCreado:
+    qr_id: str
+    imagen: bytes = field(repr=False)  # PNG; quien la tenga puede pagar
+
+
+@dataclass(frozen=True)
 class Transaccion:
     id: str
     estado: str  # "PENDING" o "PAID"
@@ -94,6 +112,7 @@ class Transaccion:
     cobro_clave: Optional[str]
     base_centavos: Optional[int] = None
     comision_centavos: Optional[int] = None
+    clave_rastreo: Optional[str] = None
 
 
 def pesos(centavos: int) -> float:
@@ -163,7 +182,8 @@ def _transaccion(item: Any, estado_http: int) -> Transaccion:
             id=id_, estado=item["status"], monto_centavos=centavos_de(item["amount"]),
             creado_en=creado, pagado_en=pagado, cobro_clave=_clave_de(item),
             base_centavos=centavos_de(desglose["base"]) if "base" in desglose else None,
-            comision_centavos=centavos_de(desglose["fee"]) if "fee" in desglose else None)
+            comision_centavos=centavos_de(desglose["fee"]) if "fee" in desglose else None,
+            clave_rastreo=_rastreo_de(item))
     except (KeyError, ValueError) as e:
         raise _ilegible(str(e) or type(e).__name__, estado_http, e) from e
 
@@ -173,6 +193,29 @@ def _clave_de(item: dict) -> Optional[str]:
     externa = metadata.get("externalMetadata") if isinstance(metadata, dict) else None
     clave = externa.get("cobroClave") if isinstance(externa, dict) else None
     return clave if isinstance(clave, str) else None
+
+
+def _rastreo_de(item: dict) -> Optional[str]:
+    """Solo adorna el comprobante: un valor raro se omite y no impide registrar el pago."""
+    metadata = item.get("metadata")
+    clave = metadata.get("trackingKey") if isinstance(metadata, dict) else None
+    return clave if isinstance(clave, str) and _CLAVE_RASTREO.fullmatch(clave) else None
+
+
+def _qr_id_valido(qr_id: Any) -> bool:
+    return isinstance(qr_id, str) and qr_id != "" and "/" not in qr_id
+
+
+def _imagen_png(valor: Any, estado_http: int) -> bytes:
+    if not isinstance(valor, str):
+        raise _ilegible("falta qrImage", estado_http)
+    try:
+        imagen = base64.b64decode(valor, validate=True)
+    except ValueError as e:
+        raise _ilegible("qrImage no es base64", estado_http, e) from e
+    if not imagen.startswith(_FIRMA_PNG) or len(imagen) > IMAGEN_MAXIMA_BYTES:
+        raise _ilegible("qrImage no es un PNG de hasta 1 MB", estado_http)
+    return imagen
 
 
 class PeyCliente:
@@ -207,24 +250,10 @@ class PeyCliente:
                           monto_centavos: int, concepto: str,
                           bank_account_id: Optional[str] = None) -> PushEnviado:
         """Una sola petición POST, sin reintentos. ValueError si los datos propios son inválidos."""
-        if isinstance(cobro_id, bool) or not isinstance(cobro_id, int) or not 1 <= cobro_id <= 8_999_999:
-            raise ValueError("cobro_id debe estar entre 1 y 8999999 para que numRef tenga 7 dígitos")
-        if not cobro_clave:
-            raise ValueError("falta cobro_clave")
         if not _TELEFONO.fullmatch(telefono):
             raise ValueError("el teléfono debe tener 10 dígitos")
-        if not _CONCEPTO.fullmatch(concepto):
-            raise ValueError("el concepto admite solo letras sin acento, números y espacios (1 a 40)")
-        monto = pesos(monto_centavos)
-        if not 0 < monto <= MONTO_MAXIMO_PESOS:
-            raise ValueError("el monto está fuera del rango que acepta Pey")
-        cuerpo: dict[str, Any] = {
-            "amount": monto, "phoneNumber": telefono, "concept": concepto,
-            "expiration": EXPIRACION_SEGUNDOS, "numRef": str(1_000_000 + cobro_id),
-            "metadata": {"cobroClave": cobro_clave, "entorno": self._entorno},
-        }
-        if bank_account_id:
-            cuerpo["bankAccountId"] = bank_account_id
+        cuerpo = self._cuerpo_de_cobro(cobro_id, cobro_clave, monto_centavos, concepto, bank_account_id)
+        cuerpo["phoneNumber"] = telefono
         log.debug("Pey: enviando push cobro=%s teléfono=••••%s centavos=%s",
                   cobro_id, telefono[-4:], monto_centavos)
         resp = await self._pedir("POST", "/codi/pn", _RECHAZOS_PUSH, json=cuerpo)
@@ -237,11 +266,56 @@ class PeyCliente:
             raise _ilegible("codiId inválido", resp.status_code)
         return PushEnviado(transaction_id=id_, codi_id=codi)
 
+    async def crear_qr(self, *, cobro_id: int, cobro_clave: str, monto_centavos: int, concepto: str,
+                       bank_account_id: Optional[str] = None) -> QrCreado:
+        """Una sola petición POST, sin reintentos. ValueError si los datos propios son inválidos."""
+        cuerpo = self._cuerpo_de_cobro(cobro_id, cobro_clave, monto_centavos, concepto, bank_account_id)
+        cuerpo["generateImage"] = True
+        log.debug("Pey: creando QR cobro=%s centavos=%s", cobro_id, monto_centavos)
+        resp = await self._pedir("POST", "/codi/qr", _RECHAZOS_QR, json=cuerpo, exito=201)
+        datos = self._cuerpo(resp)
+        # Un id que luego no se pueda consultar dejaría el cobro vivo para siempre.
+        if not isinstance(datos, dict) or not _qr_id_valido(datos.get("id")):
+            raise _ilegible("id del QR ausente o inválido", resp.status_code)
+        return QrCreado(qr_id=datos["id"], imagen=_imagen_png(datos.get("qrImage"), resp.status_code))
+
+    def _cuerpo_de_cobro(self, cobro_id: int, cobro_clave: str, monto_centavos: int, concepto: str,
+                         bank_account_id: Optional[str]) -> dict[str, Any]:
+        if isinstance(cobro_id, bool) or not isinstance(cobro_id, int) or not 1 <= cobro_id <= 8_999_999:
+            raise ValueError("cobro_id debe estar entre 1 y 8999999 para que numRef tenga 7 dígitos")
+        if not cobro_clave:
+            raise ValueError("falta cobro_clave")
+        if not _CONCEPTO.fullmatch(concepto):
+            raise ValueError("el concepto admite solo letras sin acento, números y espacios (1 a 40)")
+        monto = pesos(monto_centavos)
+        if not 0 < monto <= MONTO_MAXIMO_PESOS:
+            raise ValueError("el monto está fuera del rango que acepta Pey")
+        cuerpo: dict[str, Any] = {
+            "amount": monto, "concept": concepto,
+            "expiration": EXPIRACION_SEGUNDOS, "numRef": str(1_000_000 + cobro_id),
+            "metadata": {"cobroClave": cobro_clave, "entorno": self._entorno},
+        }
+        if bank_account_id:
+            cuerpo["bankAccountId"] = bank_account_id
+        return cuerpo
+
     async def consultar(self, transaction_id: str) -> Transaccion:
         if not transaction_id or "/" in transaction_id:
             raise ValueError("transaction_id inválido")
         resp = await self._pedir("GET", f"/transaction/{transaction_id}", _RECHAZOS_CONSULTA)
         return _transaccion(self._cuerpo(resp), resp.status_code)
+
+    async def transacciones_de_qr(self, qr_id: str) -> list[Transaccion]:
+        """Las 20 más nuevas. `PeyRechazo` con tipo NOT_FOUND si Pey no conoce ese QR."""
+        if not _qr_id_valido(qr_id):
+            raise ValueError("qr_id inválido")
+        resp = await self._pedir("GET", f"/transaction/codi/qr/{qr_id}", _RECHAZOS_LISTA_QR)
+        datos = self._cuerpo(resp)
+        items = datos.get("items") if isinstance(datos, dict) else None
+        if not isinstance(items, list):
+            raise _ilegible("falta items", resp.status_code)
+        # shortcut: solo la primera página; paginar si un QR llega a pagarse más de 20 veces.
+        return [_transaccion(item, resp.status_code) for item in items]
 
     async def buscar_por_clave(self, clave: str, creado_en: int) -> Optional[Transaccion]:
         """None solo si la búsqueda demostró que no está; si no pudo demostrarlo, lanza error."""
@@ -284,7 +358,7 @@ class PeyCliente:
             raise _ilegible("no es JSON", resp.status_code, e) from e
 
     async def _pedir(self, metodo: str, ruta: str, rechazos: frozenset, *, json: Any = None,
-                     params: Optional[dict] = None) -> httpx.Response:
+                     params: Optional[dict] = None, exito: int = 200) -> httpx.Response:
         try:
             # httpx mide el timeout por fase; wait_for pone el tope total de 30 s.
             resp = await asyncio.wait_for(
@@ -304,7 +378,7 @@ class PeyCliente:
             raise PeyIncierto(f"Falla de red sin respuesta clara ({type(e).__name__})") from e
         estado = resp.status_code
         log.debug("Pey: %s %s -> %s", metodo, ruta, estado)
-        if estado == 200:
+        if estado == exito:
             return resp
         tipo, mensaje, request_id = self._detalle_error(resp)
         texto = f"Pey respondió {estado}" + (f" {tipo}" if tipo else "") + (f": {mensaje}" if mensaje else "")

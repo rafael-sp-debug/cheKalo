@@ -4,7 +4,7 @@ import pytest
 
 from chekalo.cobros.conciliador import (correr, recuperar_al_arrancar, revisar_vencidos,
                                          una_pasada)
-from chekalo.cobros.pey import PeyIncierto, PeyLimite, Transaccion
+from chekalo.cobros.pey import PeyIncierto, PeyLimite, PeyRechazo, Transaccion
 from chekalo.cobros.servicio import registrar_pago
 from chekalo.db import conectar, preparar, transaccion
 from chekalo.eventos import pendientes
@@ -36,19 +36,32 @@ PEYS = []
 def nadie_manda_un_push():
     PEYS.clear()
     yield
-    assert [l for p in PEYS for l in p.llamadas if l[0] == "enviar_push"] == []
+    assert [l for p in PEYS for l in p.llamadas if l[0] in ("enviar_push", "crear_qr")] == []
 
 
 class PeyFalso:
     """Solo lee: si el conciliador llama a `enviar_push`, la llamada queda anotada y la prueba falla."""
 
-    def __init__(self, *, tx=None, falla=None, durante=None):
+    def __init__(self, *, tx=None, falla=None, durante=None, qr=(), falla_qr=None):
+        self.qr, self.falla_qr = list(qr), falla_qr
         self.tx, self.falla, self.durante, self.llamadas = tx, falla, durante, []
         PEYS.append(self)
 
     async def enviar_push(self, **kw):
         self.llamadas.append(("enviar_push", kw))
         raise PushProhibido("el conciliador no manda cobros")
+
+    async def crear_qr(self, **kw):
+        self.llamadas.append(("crear_qr", kw))
+        raise PushProhibido("el conciliador no manda cobros")
+
+    async def transacciones_de_qr(self, qr_id):
+        self.llamadas.append(("qr", qr_id))
+        if self.durante:
+            self.durante()
+        if self.falla_qr:
+            raise self.falla_qr
+        return self.qr
 
     async def _responder(self):
         if self.durante:
@@ -347,3 +360,137 @@ async def test_correr_reconsulta_los_vencidos_una_vez_por_hora(ruta_bd, con):
     with pytest.raises(Fin):
         await correr(ruta_bd, pey, reloj=lambda: ahora[0], intervalo=60, dormir=dormir)
     assert [l for l in pey.llamadas if l[0] == "consultar"] == [("consultar", "TX-1")] * 3
+
+
+def cobro_qr(ruta_bd, con, estado="INCIERTO", **kw):
+    s, cid = cobro(ruta_bd, con, estado, tx_id=None, **kw)
+    con.execute("INSERT INTO cobros_qr (cobro_id, qr_id, imagen) VALUES (?,?,?)", (cid, f"QR-{cid}", b"png"))
+    return s, cid
+
+
+def datos_de_avisos(con):
+    return [(e.tipo.value, e.datos) for e in pendientes(con, reloj=lambda: AHORA + 10**6)]
+
+
+DUPLICADO_TX2 = ("PAGO_DUPLICADO", {"monto_centavos": 19, "transaccion": "TX-2"})
+
+
+async def test_qr_pagado_lo_cierra_el_conciliador_solo_y_guarda_el_rastreo(ruta_bd, con):
+    s, cid = cobro_qr(ruta_bd, con)
+    pey = PeyFalso(qr=[tx("PAID", clave_rastreo="0192191042")])
+    await una_pasada(ruta_bd, pey, lambda: AHORA + 10)
+    assert tuple(leer(con, cid))[:2] == ("PAGADO", "TX-1")
+    assert con.execute("SELECT estado FROM pedidos WHERE id=?", (s.pedido_id,)).fetchone()[0] == "PAGADO"
+    assert [tuple(f) for f in con.execute("SELECT * FROM cobros_rastreo")] == [(cid, "0192191042")]
+    assert pey.llamadas == [("qr", f"QR-{cid}")]
+
+
+async def test_segundo_pago_del_qr_avisa_una_vez_aunque_se_repita_la_pasada(ruta_bd, con):
+    _, cid = cobro_qr(ruta_bd, con)
+    pey = PeyFalso(qr=[tx("PAID")])
+    await una_pasada(ruta_bd, pey, lambda: AHORA + 10)
+    pey.qr.insert(0, tx("PAID", id_="TX-2", clave_rastreo="OTRA"))
+    for segundos in (70, 130, 360 + 120):
+        await una_pasada(ruta_bd, pey, lambda: AHORA + segundos)
+    await revisar_vencidos(ruta_bd, pey, lambda: AHORA + 3600)
+    assert [a[0] for a in datos_de_avisos(con)] == ["COBRO_PAGADO", "PAGO_DUPLICADO"]
+    assert datos_de_avisos(con)[1] == DUPLICADO_TX2
+    assert leer(con, cid)["pey_transaction_id"] == "TX-1"
+    assert con.execute("SELECT COUNT(*) FROM cobros_rastreo").fetchone()[0] == 0
+
+
+async def test_dos_pagos_antes_de_la_primera_pasada_el_mas_viejo_cierra(ruta_bd, con):
+    _, cid = cobro_qr(ruta_bd, con)
+    nuevo = Transaccion("TX-2", "PAID", 19, AHORA + 8, AHORA + 9, None)
+    viejo = Transaccion("TX-1", "PAID", 19, AHORA + 8, AHORA + 5, None)
+    await una_pasada(ruta_bd, PeyFalso(qr=[nuevo, viejo]), lambda: AHORA + 60)
+    assert leer(con, cid)["pey_transaction_id"] == "TX-1"
+    assert datos_de_avisos(con) == [("COBRO_PAGADO", {"tardio": False, "no_aprobar_otro": False}),
+                                    DUPLICADO_TX2]
+
+
+async def test_el_qr_pagado_se_revisa_hasta_vence_en_mas_120_y_luego_cada_hora_por_24_h(ruta_bd, con):
+    _, cid = cobro_qr(ruta_bd, con)
+    pey = PeyFalso(qr=[tx("PAID")])
+    await una_pasada(ruta_bd, pey, lambda: AHORA + 10)
+    for revisar, ahora, consultas in ((una_pasada, AHORA + 480, 1), (una_pasada, AHORA + 481, 0),
+                                      (revisar_vencidos, AHORA + 5 + 86_399, 1),
+                                      (revisar_vencidos, AHORA + 5 + 86_400, 0)):
+        pey.llamadas.clear()
+        await revisar(ruta_bd, pey, lambda: ahora)
+        assert pey.llamadas == [("qr", f"QR-{cid}")] * consultas
+
+
+async def test_qr_pendiente_no_guarda_su_id_y_lo_cierra_otra_transaccion(ruta_bd, con):
+    _, cid = cobro_qr(ruta_bd, con)
+    pey = PeyFalso(qr=[tx("PENDING", id_="TX-P")])
+    await una_pasada(ruta_bd, pey, lambda: AHORA + 10)
+    assert tuple(leer(con, cid)) == ("INCIERTO", None, AHORA + 360)
+    pey.qr.insert(0, tx("PAID", id_="TX-9"))
+    await una_pasada(ruta_bd, pey, lambda: AHORA + 70)
+    assert tuple(leer(con, cid))[:2] == ("PAGADO", "TX-9")
+    assert avisos(con) == ["COBRO_PAGADO"]
+
+
+async def test_qr_sin_pagos_vence_solo_pasado_el_plazo(ruta_bd, con):
+    _, cid = cobro_qr(ruta_bd, con)
+    await una_pasada(ruta_bd, PeyFalso(), lambda: AHORA + 480)
+    assert leer(con, cid)["estado"] == "INCIERTO"
+    await una_pasada(ruta_bd, PeyFalso(falla_qr=PeyIncierto("caido")), lambda: AHORA + 10_000)
+    assert leer(con, cid)["estado"] == "INCIERTO"
+    await una_pasada(ruta_bd, PeyFalso(), lambda: AHORA + 481)
+    assert leer(con, cid)["estado"] == "VENCIDO" and avisos(con) == ["COBRO_VENCIDO"]
+
+
+async def test_si_la_lista_del_qr_da_404_se_paga_por_clave_o_vence(ruta_bd, con):
+    no_existe = PeyRechazo("no", tipo="NOT_FOUND", estado_http=404)
+    _, pagado = cobro_qr(ruta_bd, con)
+    pey = PeyFalso(falla_qr=no_existe, tx=tx("PAID"))
+    await una_pasada(ruta_bd, pey, lambda: AHORA + 10)
+    assert leer(con, pagado)["estado"] == "PAGADO" and [l[0] for l in pey.llamadas] == ["qr", "buscar"]
+    _, perdido = cobro_qr(ruta_bd, con)
+    await una_pasada(ruta_bd, PeyFalso(falla_qr=no_existe, tx=tx("PENDING", id_="TX-P")), lambda: AHORA + 10)
+    assert tuple(leer(con, perdido))[:2] == ("INCIERTO", None)
+    await una_pasada(ruta_bd, PeyFalso(falla_qr=no_existe), lambda: AHORA + 481)
+    assert leer(con, perdido)["estado"] == "VENCIDO"
+
+
+async def test_otro_rechazo_de_la_lista_no_busca_por_clave_ni_vence(ruta_bd, con):
+    _, cid = cobro_qr(ruta_bd, con)
+    pey = PeyFalso(falla_qr=PeyRechazo("no", tipo="INVALID_REQUEST"))
+    await una_pasada(ruta_bd, pey, lambda: AHORA + 10_000)
+    assert leer(con, cid)["estado"] == "INCIERTO" and [l[0] for l in pey.llamadas] == ["qr"]
+
+
+async def test_qr_vencido_que_aparece_pagado_se_registra_como_tardio(ruta_bd, con):
+    _, cid = cobro_qr(ruta_bd, con, "VENCIDO")
+    await revisar_vencidos(ruta_bd, PeyFalso(qr=[tx("PAID")]), lambda: AHORA + 3600)
+    assert leer(con, cid)["estado"] == "PAGADO"
+    assert datos_de_avisos(con) == [("COBRO_PAGADO", {"tardio": True, "no_aprobar_otro": False})]
+
+
+async def test_429_en_la_revision_de_duplicados_corta_y_no_cambia_nada(ruta_bd, con):
+    cobro_qr(ruta_bd, con)
+    await una_pasada(ruta_bd, PeyFalso(qr=[tx("PAID")]), lambda: AHORA + 10)
+    _, vivo = cobro(ruta_bd, con, "ENVIADO", tx_id="TX-VIVO")
+    antes = [tuple(f) for f in con.execute("SELECT * FROM cobros")]
+    pey = PeyFalso(falla_qr=PeyLimite("limite"), tx=tx("PENDING", id_="TX-VIVO"))
+    assert await una_pasada(ruta_bd, pey, lambda: AHORA + 20) is True
+    assert [tuple(f) for f in con.execute("SELECT * FROM cobros")] == antes
+    assert [l[0] for l in pey.llamadas] == ["consultar", "qr"]  # los vivos van primero
+    assert await revisar_vencidos(ruta_bd, pey, lambda: AHORA + 20) is True
+
+
+async def test_el_qr_guardado_a_media_pasada_no_se_trata_como_push(ruta_bd, con):
+    _, primero = cobro(ruta_bd, con, "ENVIADO", tx_id="TX-A")
+    _, segundo = cobro(ruta_bd, con, "CREADO", tx_id=None)
+
+    def llega_el_qr():
+        if con.execute("SELECT 1 FROM cobros_qr").fetchone() is None:
+            con.execute("UPDATE cobros SET estado='INCIERTO' WHERE id=?", (segundo,))
+            con.execute("INSERT INTO cobros_qr (cobro_id, qr_id, imagen) VALUES (?,'QR-X',?)", (segundo, b"png"))
+
+    pey = PeyFalso(tx=tx("PENDING", id_="TX-A"), durante=llega_el_qr)
+    await una_pasada(ruta_bd, pey, lambda: AHORA + 200)
+    assert pey.llamadas == [("consultar", "TX-A"), ("qr", "QR-X")]
+    assert leer(con, segundo)["estado"] == "INCIERTO"

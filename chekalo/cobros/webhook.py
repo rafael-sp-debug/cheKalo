@@ -28,7 +28,7 @@ from chekalo.db import conectar, transaccion
 
 log = logging.getLogger(__name__)
 
-TIPO_PAGO = "codi.pn.payment_received"  # cheKalo solo cobra por push (PN); los QR no son suyos
+TIPOS_PAGO = ("codi.pn.payment_received", "codi.qr.payment_received")
 MAX_CUERPO_BYTES = 64 * 1024
 _CABECERAS = ("webhook-id", "webhook-timestamp", "webhook-signature")
 
@@ -116,7 +116,7 @@ def _clasificar(ruta_bd: str, webhook_id: str, cuerpo: bytes) -> Optional[_Plan]
         if not isinstance(tipo, str) or not tipo:
             log.warning("webhook %s: sin tipo", webhook_id)
             return _Plan("SIN_TIPO", None, "IGNORADO")
-        if tipo != TIPO_PAGO:
+        if tipo not in TIPOS_PAGO:
             log.info("webhook %s: tipo %s ignorado", webhook_id, tipo[:60])
             return _Plan(tipo[:60], None, "IGNORADO")
         # Los campos van en la raíz (docs.pey.mx); no hay sobre `data`.
@@ -124,7 +124,7 @@ def _clasificar(ruta_bd: str, webhook_id: str, cuerpo: bytes) -> Optional[_Plan]
         if tx_id is None or "/" in tx_id:
             log.warning("webhook %s: transactionId ausente o invalido", webhook_id)
             return _Plan(tipo, None, "REVISION")
-        cobro = _buscar_cobro(con, tx_id, _clave(evento))
+        cobro = _buscar_cobro(con, tx_id, _clave(evento), _texto(evento.get("codiQrId")))
         if cobro is None:
             log.warning("webhook %s: cobro desconocido (transaccion %s)", webhook_id, tx_id)
             return _Plan(tipo, tx_id, "DESCONOCIDO")
@@ -168,7 +168,8 @@ def _aplicar(con: sqlite3.Connection, webhook_id: str, plan: _Plan, tx: Optional
     # SAVEPOINT: registrar_pago lanza tras haber escrito si el pedido ya no está ACEPTADO.
     con.execute("SAVEPOINT pago")
     try:
-        resultado = registrar_pago(con, cobro["id"], tx.id, monto_pagado(tx), tx.pagado_en or ahora)
+        resultado = registrar_pago(con, cobro["id"], tx.id, monto_pagado(tx), tx.pagado_en or ahora,
+                                   clave_rastreo=tx.clave_rastreo)
     except (RuntimeError, LookupError) as e:
         con.execute("ROLLBACK TO pago")
         con.execute("RELEASE pago")
@@ -179,13 +180,18 @@ def _aplicar(con: sqlite3.Connection, webhook_id: str, plan: _Plan, tx: Optional
 
 
 def _buscar_cobro(con: sqlite3.Connection, tx_id: Optional[str],
-                  clave: Optional[str]) -> Optional[sqlite3.Row]:
+                  clave: Optional[str], qr_id: Optional[str]) -> Optional[sqlite3.Row]:
     if tx_id:
         f = con.execute("SELECT * FROM cobros WHERE pey_transaction_id=?", (tx_id,)).fetchone()
         if f is not None:
             return f
     if clave:  # el pago pudo llegar antes que el 200 del POST; registrar_pago revisa el id
-        return con.execute("SELECT * FROM cobros WHERE clave=?", (clave,)).fetchone()
+        f = con.execute("SELECT * FROM cobros WHERE clave=?", (clave,)).fetchone()
+        if f is not None:
+            return f
+    if qr_id:
+        return con.execute("SELECT k.* FROM cobros k JOIN cobros_qr q ON q.cobro_id = k.id"
+                           " WHERE q.qr_id=?", (qr_id,)).fetchone()
     return None
 
 

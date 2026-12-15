@@ -1,11 +1,18 @@
 import asyncio
+import base64
+import json
+import logging
+import sqlite3
 from dataclasses import replace
 
+import httpx
 import pytest
 
 from chekalo import contrato as c
 from chekalo.cobros import servicio as modulo_servicio
-from chekalo.cobros.pey import PeyBusquedaAgotada, PeyIncierto, PeyRechazo, PushEnviado, Transaccion
+from chekalo.cobros.conciliador import recuperar_al_arrancar, revisar_vencidos, una_pasada
+from chekalo.cobros.pey import (PeyBusquedaAgotada, PeyCliente, PeyIncierto, PeyRechazo, PushEnviado,
+                                Transaccion)
 from chekalo.cobros.servicio import ServicioCobros, monto_pagado, registrar_pago
 from chekalo.config import Config
 from chekalo.db import conectar, preparar, transaccion
@@ -599,3 +606,327 @@ async def test_pago_con_comision_se_acepta_por_la_base(ruta_bd, con):
     tx = Transaccion("TX-1", "PAID", 119, AHORA, AHORA, "k", base_centavos=100, comision_centavos=19)
     with transaccion(con):
         assert registrar_pago(con, cobro.id, tx.id, monto_pagado(tx), AHORA) == "APLICADO"
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"datos-del-png"
+IMAGEN = base64.b64encode(PNG).decode()
+CLABE = "012345678901234567"
+
+
+class ServidorPey:
+    """Pey por HTTP detrás del `PeyCliente` real. Cada petición exige que la base esté libre."""
+
+    def __init__(self, ruta_bd):
+        self.ruta_bd = ruta_bd
+        self.posts, self.gets, self.txs = [], [], []
+        self.falla_push = self.falla_qr = None
+        self.lista_qr_404 = False
+        self.cliente = PeyCliente("llave", "produccion", transporte=httpx.MockTransport(self._atender))
+
+    async def _atender(self, peticion):
+        await asyncio.sleep(0.005)
+        con = sqlite3.connect(self.ruta_bd, timeout=0, isolation_level=None)
+        try:
+            con.execute("BEGIN IMMEDIATE")  # falla si alguien espera a Pey con una transacción abierta
+            con.execute("ROLLBACK")
+        finally:
+            con.close()
+        ruta = peticion.url.path
+        if peticion.method == "POST":
+            cuerpo = json.loads(peticion.content)
+            self.posts.append((ruta, cuerpo))
+            falla = self.falla_qr if ruta == "/codi/qr" else self.falla_push
+            if isinstance(falla, Exception):
+                raise falla
+            if falla is not None:
+                return falla
+            n = len(self.posts)
+            if ruta == "/codi/qr":
+                return httpx.Response(201, json={"id": f"QR{n}", "qrString": "cadena-secreta", "qrImage": IMAGEN})
+            self.agregar(f"PN{n}", cuerpo["metadata"]["cobroClave"], estado="PENDING")
+            return httpx.Response(200, json={"transactionId": f"PN{n}", "codiId": "1"})
+        self.gets.append(ruta)
+        if ruta.startswith("/transaction/codi/qr/"):
+            if self.lista_qr_404:
+                return error_http(404, "NOT_FOUND")
+            txs = [t for t in self.txs if t["qr"] == ruta.rsplit("/", 1)[1]]
+            return httpx.Response(200, json={"items": txs, "nextToken": None})
+        if ruta == "/transaction/api-key":
+            return httpx.Response(200, json={"items": self.txs, "nextToken": None})
+        return httpx.Response(200, json=next(t for t in self.txs if t["id"] == ruta.rsplit("/", 1)[1]))
+
+    def agregar(self, id_, clave=None, *, qr=None, estado="PAID", pagado_en=AHORA + 5, rastreo="0192191042"):
+        tx = {"id": id_, "status": estado, "amount": 0.19, "dateCreated": AHORA, "qr": qr,
+              "metadata": {"clabe": CLABE, "trackingKey": rastreo,
+                           "externalMetadata": {"cobroClave": clave} if clave else {}}}
+        if estado == "PAID":
+            tx["datePaid"] = pagado_en
+        self.txs.insert(0, tx)  # la más nueva primero, como Pey
+
+
+def error_http(estado, tipo):
+    return httpx.Response(estado, json={"error": {"message": "x", "type": tipo, "requestId": "r"}})
+
+
+def tabla(con, nombre):
+    return [tuple(f) for f in con.execute(f"SELECT * FROM {nombre}")]
+
+
+def avisos(con):
+    return [(e.tipo.value, e.datos) for e in pendientes(con, reloj=lambda: AHORA + 10**6)]
+
+
+async def test_qr_creado_queda_incierto_con_su_imagen_y_el_concepto_lleva_el_codigo(ruta_bd, con):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO", total_centavos=19)
+    pey = ServidorPey(ruta_bd)
+    cobro = await servicio(ruta_bd, pey.cliente).cobrar_con_qr(s.pedido_id, s.usuario_id)
+    f = fila(con, cobro.id)
+    assert (cobro.estado, cobro.vence_en, f["pey_transaction_id"], cobro.error_codigo) == (
+        c.EstadoCobro.INCIERTO, AHORA + 360, None, None)
+    assert tabla(con, "cobros_qr") == [(cobro.id, "QR1", PNG)]
+    assert pey.posts == [("/codi/qr", {
+        "amount": 0.19, "concept": f"Pedido {s.pedido_id} codigo {f['clave'][:4].upper()}",
+        "expiration": 360, "numRef": str(1_000_000 + cobro.id), "generateImage": True,
+        "metadata": {"cobroClave": f["clave"], "entorno": "produccion"}})]
+
+
+@pytest.mark.parametrize("falla,codigo", [
+    (error_http(400, "INVALID_AMOUNT"), "INVALID_AMOUNT"),
+    (error_http(500, "INTERNAL_SERVER_ERROR"), "INTERNAL_SERVER_ERROR"),
+    (httpx.ReadTimeout("lento"), "PEY_INCIERTO"),
+    (httpx.Response(201, json={"id": "QR1", "qrImage": None}), "PEY_INCIERTO"),
+    (httpx.Response(201, json={"id": "QR1", "qrImage": "%%%"}), "PEY_INCIERTO"),
+    (RuntimeError("raro"), "ERROR_INESPERADO"),
+])
+async def test_cualquier_fallo_al_crear_el_qr_es_fallido_y_se_puede_pedir_otro(ruta_bd, con, falla, codigo):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO", total_centavos=19)
+    pey = ServidorPey(ruta_bd)
+    pey.falla_qr = falla
+    svc = servicio(ruta_bd, pey.cliente)
+    a = await svc.cobrar_con_qr(s.pedido_id, s.usuario_id)
+    assert (a.estado, a.error_codigo, len(pey.posts)) == (c.EstadoCobro.FALLIDO, codigo, 1)
+    assert tabla(con, "cobros_qr") == []
+    pey.falla_qr = None
+    b = await svc.cobrar_con_qr(s.pedido_id, s.usuario_id)
+    assert (b.intento, b.estado, len(pey.posts)) == (2, c.EstadoCobro.INCIERTO, 2)
+
+
+async def test_un_qr_id_repetido_deja_fallido_el_cobro_nuevo(ruta_bd, con):
+    a, b = sembrar_pedido(ruta_bd, "ACEPTADO"), sembrar_pedido(ruta_bd, "ACEPTADO")
+    pey = ServidorPey(ruta_bd)
+    pey.falla_qr = httpx.Response(201, json={"id": "IGUAL", "qrImage": IMAGEN})
+    svc = servicio(ruta_bd, pey.cliente)
+    primero = await svc.cobrar_con_qr(a.pedido_id, a.usuario_id)
+    segundo = await svc.cobrar_con_qr(b.pedido_id, b.usuario_id)
+    assert (primero.estado, segundo.estado) == (c.EstadoCobro.INCIERTO, c.EstadoCobro.FALLIDO)
+    assert [f[0] for f in tabla(con, "cobros_qr")] == [primero.id]
+
+
+async def test_si_el_cobro_se_pago_durante_el_post_no_se_guarda_el_qr(ruta_bd, con):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO", total_centavos=19)
+    pey = ServidorPey(ruta_bd)
+    svc = servicio(ruta_bd, pey.cliente)
+    real = pey.cliente.crear_qr
+
+    async def con_pago(**datos):
+        creado = await real(**datos)
+        with transaccion(con):
+            registrar_pago(con, datos["cobro_id"], "TX-1", 19, AHORA)
+        return creado
+
+    pey.cliente.crear_qr = con_pago
+    cobro = await svc.cobrar_con_qr(s.pedido_id, s.usuario_id)
+    assert cobro.estado == c.EstadoCobro.PAGADO and tabla(con, "cobros_qr") == []
+
+
+async def test_veinte_llamadas_mitad_push_y_mitad_qr_hacen_un_solo_post(ruta_bd):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO", total_centavos=19)
+    pey = ServidorPey(ruta_bd)
+    svc = servicio(ruta_bd, pey.cliente)
+    cobros = await asyncio.gather(*(
+        (svc.cobrar_con_qr if i % 2 else svc.cobrar_pedido)(s.pedido_id, s.usuario_id) for i in range(20)))
+    assert len(pey.posts) == 1 and len({x.id for x in cobros}) == 1
+    otro = await svc.cobrar_con_qr(s.pedido_id, s.usuario_id)
+    assert otro.id == cobros[0].id and len(pey.posts) == 1
+
+
+async def _qr_vencido(ruta_bd, con, pey):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO", total_centavos=19)
+    cobro = await servicio(ruta_bd, pey.cliente).cobrar_con_qr(s.pedido_id, s.usuario_id)
+    vencer(con, cobro.id)
+    return s, cobro
+
+
+async def test_qr_vencido_y_pagado_dos_veces_se_registra_antes_de_abrir_otro(ruta_bd, con):
+    pey = ServidorPey(ruta_bd)
+    s, cobro = await _qr_vencido(ruta_bd, con, pey)
+    pey.agregar("TX-1", qr="QR1", pagado_en=AHORA + 5)
+    pey.agregar("TX-2", qr="QR1", pagado_en=AHORA + 9)
+    with pytest.raises(c.PedidoYaPagado):
+        await servicio(ruta_bd, pey.cliente).cobrar_pedido(s.pedido_id, s.usuario_id)
+    assert fila(con, cobro.id)["pey_transaction_id"] == "TX-1" and len(pey.posts) == 1
+    assert avisos(con) == [("COBRO_PAGADO", {"tardio": True, "no_aprobar_otro": False}),
+                           ("PAGO_DUPLICADO", {"monto_centavos": 19, "transaccion": "TX-2"})]
+
+
+async def test_pago_tardio_de_un_qr_con_otro_cobro_vivo_y_con_el_pedido_ya_pagado(ruta_bd, con):
+    pey = ServidorPey(ruta_bd)
+    s, viejo = await _qr_vencido(ruta_bd, con, pey)
+    vivo = await servicio(ruta_bd, pey.cliente).cobrar_con_qr(s.pedido_id, s.usuario_id)
+    pey.agregar("TX-V", qr="QR1")
+    await revisar_vencidos(ruta_bd, pey.cliente, lambda: AHORA + 20)
+    assert avisos(con) == [("COBRO_PAGADO", {"tardio": True, "no_aprobar_otro": True})]
+    pey.agregar("TX-N", qr="QR2")
+    await una_pasada(ruta_bd, pey.cliente, lambda: AHORA + 30)
+    assert [fila(con, i)["estado"] for i in (viejo.id, vivo.id)] == ["PAGADO", "PAGADO"]
+    assert avisos(con)[1:] == [("PAGO_DUPLICADO", {"monto_centavos": 19})]
+
+
+async def test_si_no_se_puede_revisar_el_qr_vencido_no_se_abre_otro(ruta_bd, con):
+    pey = ServidorPey(ruta_bd)
+    s, _ = await _qr_vencido(ruta_bd, con, pey)
+
+    async def caido(qr_id):
+        raise PeyIncierto("caido")
+
+    pey.cliente.transacciones_de_qr = caido
+    with pytest.raises(c.PeyNoDisponible):
+        await servicio(ruta_bd, pey.cliente).cobrar_con_qr(s.pedido_id, s.usuario_id)
+    assert len(pey.posts) == 1
+
+
+async def test_proceso_muerto_al_crear_el_qr_vence_y_permite_otro(ruta_bd, con):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO", total_centavos=19)
+    pey = ServidorPey(ruta_bd)
+    svc = servicio(ruta_bd, pey.cliente)
+
+    async def muere(**datos):
+        raise asyncio.CancelledError
+
+    real, pey.cliente.crear_qr = pey.cliente.crear_qr, muere
+    with pytest.raises(asyncio.CancelledError):
+        await svc.cobrar_con_qr(s.pedido_id, s.usuario_id)
+    cobro = svc.ultimo_cobro(s.pedido_id)
+    assert cobro.estado == c.EstadoCobro.CREADO
+    pey.cliente.crear_qr = real
+    recuperar_al_arrancar(ruta_bd, lambda: AHORA + 1)
+    assert fila(con, cobro.id)["estado"] == "INCIERTO"
+    await una_pasada(ruta_bd, pey.cliente, lambda: AHORA + 390 + 121)
+    assert fila(con, cobro.id)["estado"] == "VENCIDO"
+    otro = await svc.cobrar_con_qr(s.pedido_id, s.usuario_id)
+    assert (otro.intento, otro.estado, len(pey.posts)) == (2, c.EstadoCobro.INCIERTO, 1)
+
+
+async def test_dos_push_y_un_qr_agotan_la_demo_y_el_cuarto_no_llama_a_pey(ruta_bd):
+    pey = ServidorPey(ruta_bd)
+    svc = servicio(ruta_bd, pey.cliente)
+    primero, otros = _demo_mismo_usuario(ruta_bd, 4)
+    uid = primero.usuario_id
+    await svc.cobrar_pedido(primero.pedido_id, uid)
+    await svc.cobrar_pedido(otros[0].pedido_id, uid)
+    await svc.cobrar_con_qr(otros[1].pedido_id, uid)
+    antes = (len(pey.posts), len(pey.gets))
+    for cobrar in (svc.cobrar_con_qr, svc.cobrar_pedido):
+        with pytest.raises(c.LimiteExcedido):
+            await cobrar(otros[2].pedido_id, uid)
+    assert (len(pey.posts), len(pey.gets)) == antes == (3, 0)
+
+
+async def _push_con_rechazo_dudoso(ruta_bd, estado_http=400):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO", total_centavos=19)
+    pey = ServidorPey(ruta_bd)
+    pey.falla_push = error_http(estado_http, "CREATE_CODI_PN_ERROR")
+    cobro = await servicio(ruta_bd, pey.cliente).cobrar_pedido(s.pedido_id, s.usuario_id)
+    pey.falla_push = None
+    return s, pey, cobro
+
+
+async def test_create_codi_pn_error_es_fallido_con_400_e_incierto_con_500(ruta_bd):
+    _, _, con_400 = await _push_con_rechazo_dudoso(ruta_bd, 400)
+    _, _, con_500 = await _push_con_rechazo_dudoso(ruta_bd, 500)
+    assert (con_400.estado, con_400.error_codigo) == (c.EstadoCobro.FALLIDO, "CREATE_CODI_PN_ERROR")
+    assert con_500.estado == c.EstadoCobro.INCIERTO
+
+
+async def test_tras_create_codi_pn_error_se_busca_el_intento_antes_de_abrir_un_qr(ruta_bd, con):
+    s, pey, cobro = await _push_con_rechazo_dudoso(ruta_bd)
+    otro = await servicio(ruta_bd, pey.cliente).cobrar_con_qr(s.pedido_id, s.usuario_id)
+    assert pey.gets == ["/transaction/api-key"]
+    assert (otro.estado, len(pey.posts)) == (c.EstadoCobro.INCIERTO, 2)
+
+
+async def test_create_codi_pn_error_que_aparece_pagado_se_registra_y_no_abre_otro(ruta_bd, con):
+    s, pey, cobro = await _push_con_rechazo_dudoso(ruta_bd)
+    pey.agregar("TX-1", fila(con, cobro.id)["clave"])
+    with pytest.raises(c.PedidoYaPagado):
+        await servicio(ruta_bd, pey.cliente).cobrar_con_qr(s.pedido_id, s.usuario_id)
+    assert fila(con, cobro.id)["estado"] == "PAGADO" and len(pey.posts) == 1
+
+
+async def test_create_codi_pn_error_que_aparece_pendiente_bloquea_solo_mientras_se_puede_pagar(ruta_bd, con):
+    s, pey, cobro = await _push_con_rechazo_dudoso(ruta_bd)
+    pey.agregar("TX-1", fila(con, cobro.id)["clave"], estado="PENDING")
+    svc = servicio(ruta_bd, pey.cliente)
+    svc.reloj = lambda: cobro.vence_en + 120
+    with pytest.raises(c.PeyNoDisponible):
+        await svc.cobrar_con_qr(s.pedido_id, s.usuario_id)
+    assert fila(con, cobro.id)["estado"] == "FALLIDO" and len(pey.posts) == 1
+    svc.reloj = lambda: cobro.vence_en + 121
+    assert (await svc.cobrar_con_qr(s.pedido_id, s.usuario_id)).estado == c.EstadoCobro.INCIERTO
+
+
+async def test_un_rechazo_dudoso_que_aparece_durante_la_revision_impide_abrir_otro(ruta_bd, con):
+    s, pey, primero = await _push_con_rechazo_dudoso(ruta_bd)
+    real = pey.cliente.buscar_por_clave
+
+    async def otra_llamada_gana(clave, creado_en):
+        con.execute("INSERT INTO cobros (clave, tipo, tienda_id, pedido_id, solicitado_por, intento,"
+                    " monto_centavos, num_ref, estado, error_codigo, vence_en, creado_en, actualizado_en)"
+                    " VALUES ('k2','PEDIDO',?,?,?,2,19,'1000002','FALLIDO','CREATE_CODI_PN_ERROR',?,?,?)",
+                    (s.tienda_id, s.pedido_id, s.usuario_id, AHORA + 390, AHORA, AHORA))
+        return await real(clave, creado_en)
+
+    pey.cliente.buscar_por_clave = otra_llamada_gana
+    with pytest.raises(c.PeyNoDisponible):
+        await servicio(ruta_bd, pey.cliente).cobrar_pedido(s.pedido_id, s.usuario_id)
+    assert len(pey.posts) == 1
+
+
+@pytest.mark.parametrize("rastreo", [192191042, "", "AB-12"])
+async def test_una_clave_de_rastreo_rara_no_impide_registrar_el_pago(ruta_bd, con, rastreo):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO", total_centavos=19)
+    pey = ServidorPey(ruta_bd)
+    cobro = await servicio(ruta_bd, pey.cliente).cobrar_con_qr(s.pedido_id, s.usuario_id)
+    pey.agregar("TX-1", qr="QR1", rastreo=rastreo)
+    await una_pasada(ruta_bd, pey.cliente, lambda: AHORA + 10)
+    assert fila(con, cobro.id)["estado"] == "PAGADO" and tabla(con, "cobros_rastreo") == []
+
+
+async def test_pago_tardio_por_push_tambien_guarda_la_clave_de_rastreo(ruta_bd, con):
+    s = sembrar_pedido(ruta_bd, "ACEPTADO", total_centavos=19)
+    pey = ServidorPey(ruta_bd)
+    svc = servicio(ruta_bd, pey.cliente)
+    cobro = await svc.cobrar_pedido(s.pedido_id, s.usuario_id)
+    vencer(con, cobro.id)
+    pey.txs.clear()
+    pey.agregar("PN1", fila(con, cobro.id)["clave"])
+    with pytest.raises(c.PedidoYaPagado):
+        await svc.cobrar_con_qr(s.pedido_id, s.usuario_id)
+    assert tabla(con, "cobros_rastreo") == [(cobro.id, "0192191042")]
+
+
+async def test_el_registro_no_lleva_la_imagen_ni_la_cadena_del_qr_ni_la_clabe(ruta_bd, con, caplog):
+    caplog.set_level(logging.DEBUG)
+    s = sembrar_pedido(ruta_bd, "ACEPTADO", total_centavos=19)
+    pey = ServidorPey(ruta_bd)
+    svc = servicio(ruta_bd, pey.cliente)
+    pey.falla_qr = httpx.Response(201, json={"id": "a/b", "qrString": "cadena-secreta", "qrImage": IMAGEN})
+    await svc.cobrar_con_qr(s.pedido_id, s.usuario_id)
+    pey.falla_qr = None
+    cobro = await svc.cobrar_con_qr(s.pedido_id, s.usuario_id)
+    pey.agregar("TX-1", qr="QR2")
+    pey.agregar("TX-2", qr="QR2")
+    await una_pasada(ruta_bd, pey.cliente, lambda: AHORA + 10)
+    assert fila(con, cobro.id)["estado"] == "PAGADO" and caplog.records
+    for secreto in (IMAGEN, "datos-del-png", "cadena-secreta", CLABE):
+        assert secreto not in caplog.text

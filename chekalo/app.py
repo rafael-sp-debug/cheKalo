@@ -46,7 +46,7 @@ class _PeyApagado:
     async def _no(self, *args: object, **kwargs: object) -> None:
         raise PeyError("PEY_MODO=falso: no hay conexion con Pey")
 
-    consultar = buscar_por_clave = enviar_push = _no
+    consultar = buscar_por_clave = enviar_push = crear_qr = transacciones_de_qr = _no
 
     async def cerrar(self) -> None:
         return None
