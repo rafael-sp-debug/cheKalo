@@ -3,13 +3,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { dinero } from "../lib/dinero";
 import { ejemplo, type Linea } from "../lib/ejemplo";
 import { curva, distancia, duracion } from "../lib/movimiento";
+import { CajaDanada } from "./Evidencia";
 import { CabeceraChat, Telefono } from "./Telefono";
 
 // Simulación del recorrido del bot en el navegador: no llama al servidor ni manda cobros.
 // Cada persona tiene su propio teléfono, para que se vea quién hace qué.
 
 type Rol = "repartidor" | "tienda";
-interface Mensaje { id: number; en: Rol; de: "bot" | "yo"; lineas: string[]; ticket?: Linea[] }
+interface Mensaje { id: number; en: Rol; de: "bot" | "yo"; lineas: string[]; ticket?: Linea[]; foto?: boolean }
 interface Boton { texto: string; accion: () => void; principal?: boolean; etiqueta?: string }
 type Etapa = "inicio" | "ajuste" | "foto" | "confirmar" | "tienda" | "banco" | "pagado" | "calificar" | "devuelta" | "fin";
 interface Respuesta { bot: Omit<Mensaje, "id">[]; despues: Etapa }
@@ -24,7 +25,7 @@ const ESPERA: Record<Rol, string> = {
 const TURNO: Record<Etapa, [string, string]> = {
   inicio: ["Eres el repartidor", "Llegaste a la tienda. ¿Llegó completo el pedido?"],
   ajuste: ["Eres el repartidor", "Marca lo que faltó o llegó dañado y mira cómo baja el cobro."],
-  foto: ["Eres el repartidor", "Puedes guardar una foto como prueba."],
+  foto: ["Eres el repartidor", "Manda una foto como prueba: la tienda la verá junto al desglose."],
   confirmar: ["Eres el repartidor", "Confirma, y el desglose le llega a la tienda."],
   tienda: ["Ahora eres la tienda", "Revisa lo que llegó y decide si pagas."],
   banco: ["Ahora eres la tienda", "Apruebas el cobro en la app de tu banco."],
@@ -83,6 +84,7 @@ function Burbuja({ msg }: { msg: Mensaje }) {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reducido ? duracion.rapida : duracion.normal, ease: curva.suave }}
     >
+      {msg.foto && <div className="foto-chat"><CajaDanada /></div>}
       {msg.lineas.map((l, i) => <span key={i} className="linea">{l}</span>)}
       {msg.ticket && <MiniTicket lineas={msg.ticket} />}
     </m.li>
@@ -95,6 +97,7 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
   const [etapa, setEtapa] = useState<Etapa>("inicio");
   // Lo que el bot está por contestar; mientras exista, "escribe".
   const [pendiente, setPendiente] = useState<Respuesta | null>(null);
+  const [conFoto, setConFoto] = useState(false);
   const [pidio, setPidio] = useState(false);
   const [interactuo, setInteractuo] = useState(false);
   // En celular se ve un teléfono a la vez: el de quien tiene el turno, salvo que se elija el otro.
@@ -114,13 +117,14 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
   }, []);
 
   // El bot "escribe" un momento antes de contestar; luego cambia la etapa (y con ella los botones).
-  const responder = (yo: string | null, bot: Omit<Mensaje, "id">[], despues: Etapa) => {
+  const responder = (yo: string | null, bot: Omit<Mensaje, "id">[], despues: Etapa, foto = false) => {
     setInteractuo(true);
     // Cada teléfono guarda solo su último intercambio: no hay que deslizar.
     setMensajes((ms) => {
-      const ultimo = ms.filter((x) => x.en === turno && x.de === "bot").slice(-1).map((x) => ({ ...x, ticket: undefined }));
-      const quedan = [...ms.filter((x) => x.en !== turno).slice(-2), ...ultimo];
-      return yo ? agregar(quedan, [{ en: turno, de: "yo", lineas: [yo] }]) : quedan;
+      const ultimo = ms.filter((x) => x.en === turno && x.de === "bot").slice(-1).map((x) => ({ ...x, ticket: undefined, foto: false }));
+      const otro = ms.filter((x) => x.en !== turno).slice(-2);
+      // Sin mensaje propio (el banco), lo anterior ya no hace falta y el comprobante cabe entero.
+      return yo ? agregar([...otro, ...ultimo], [{ en: turno, de: "yo", lineas: [yo], foto }]) : otro;
     });
     if (pausa === 0) entregar({ bot, despues });
     else setPendiente({ bot, despues });
@@ -136,6 +140,7 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
     setPendiente(null);
     setLineas(BASE);
     setPidio(false);
+    setConFoto(false);
     setMensajes(inicial());
     setEtapa("inicio");
     setMirando("repartidor");
@@ -164,8 +169,10 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
   const alRepartidor = (...ls: string[]): Omit<Mensaje, "id"> => ({ en: "repartidor", de: "bot", lineas: ls });
   const aLaTienda = (...ls: string[]): Omit<Mensaje, "id"> => ({ en: "tienda", de: "bot", lineas: ls });
 
-  const pedirConfirmacion = (yo: string) =>
-    responder(yo, [alRepartidor(...desglose(lineas), `A cobrar: ${dinero(total)}`, "¿Lo confirmas?")], "confirmar");
+  const pedirConfirmacion = (yo: string, foto = false) => {
+    setConFoto(foto);
+    responder(yo, [alRepartidor(...desglose(lineas), `A cobrar: ${dinero(total)}`, "¿Lo confirmas?")], "confirmar", foto);
+  };
 
   const faltan = faltantes(lineas);
   const pedirFaltantes = () => {
@@ -209,13 +216,16 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
           },
         ];
       case "foto":
-        return [{ texto: "Seguir sin foto", principal: true, accion: () => pedirConfirmacion("Seguir sin foto") }];
+        return [
+          { texto: "Mandar foto", principal: true, accion: () => pedirConfirmacion("Así llegó la caja", true) },
+          { texto: "Seguir sin foto", accion: () => pedirConfirmacion("Seguir sin foto") },
+        ];
       case "confirmar":
         return [{
           texto: `Confirmar ${dinero(total)}`, principal: true,
           accion: () => responder(`Confirmar ${dinero(total)}`, [
             alRepartidor("Le mandé el desglose a la tienda."),
-            aLaTienda("Llegó tu pedido:", resumen(lineas), `A pagar: ${dinero(total)}`),
+            { ...aLaTienda("Llegó tu pedido:", resumen(lineas), `A pagar: ${dinero(total)}`), foto: conFoto },
           ], "tienda"),
         }];
       case "tienda":

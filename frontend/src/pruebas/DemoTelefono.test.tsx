@@ -77,4 +77,20 @@ describe("Demo simulada en el teléfono", () => {
     expect(within(log()).getByText(/quedó cancelado/)).toBeInTheDocument();
     expect(within(log("tienda")).getByText(/No se te cobra/)).toBeInTheDocument();
   });
+
+  it("la foto del repartidor le llega a la tienda junto al desglose", async () => {
+    const u = userEvent.setup();
+    render(<DemoTelefono pausa={0} />);
+    const foto = (quien: "repartidor" | "tienda") => within(log(quien)).queryByRole("img", { name: /caja de cartón/ });
+    await u.click(screen.getByRole("button", { name: "Hubo un problema" }));
+    await u.click(screen.getByRole("button", { name: "Dañado 1 galleta" }));
+    await u.click(screen.getByRole("button", { name: "Listo" }));
+    await u.click(screen.getByRole("button", { name: "Mandar foto" }));
+    expect(foto("repartidor")).toBeInTheDocument();
+    expect(foto("tienda")).not.toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Confirmar $0.18" }));
+    expect(foto("tienda")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: /Aceptar y pagar/ }));
+    expect(foto("tienda")).not.toBeInTheDocument();
+  });
 });
