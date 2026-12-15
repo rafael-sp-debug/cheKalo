@@ -60,7 +60,7 @@ Con precios reales el mismo pedido se ve así:
 
 ## Cómo viaja el cobro
 
-<img src="docs/img/conexion.png" alt="Diagrama: Bot, cheKalo, Pey, CoDi, banco de la tienda, aviso de pago y pedido pagado" width="100%">
+<img src="docs/img/conexion.png" alt="La tienda y el proveedor, cada uno con su teléfono; arriba cheKalo y Pey, y una moneda que marca dónde está el dinero" width="100%">
 
 1. **Bot:** el repartidor confirma el total y la tienda acepta. El bot lleva los mensajes; los montos no salen de él.
 2. **cheKalo** pide el cobro por la API de Pey, por el monto que calculó.
