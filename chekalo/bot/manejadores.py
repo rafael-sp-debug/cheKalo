@@ -17,6 +17,7 @@ from chekalo import contrato as c
 from chekalo.bot import teclados, textos
 from chekalo.pedidos import accesos, demo as pedido_demo, servicio
 from chekalo.db import conectar
+from chekalo.interprete.reglas import interpretar
 from chekalo.pedidos.calculo import pesos, total_centavos
 from chekalo.pedidos.excel import ExcelInvalido, leer_pedidos
 
@@ -382,11 +383,6 @@ async def foto(update, context, con, uid):
     await enviar(update, textos.pedido(p), teclados.confirmar(p))
 
 
-def interpretar(texto: str, lineas: list[dict]) -> list[servicio.Ajuste] | None:
-    """Entrada del mensaje libre del repartidor. Hoy siempre None: se muestran los botones (IA: tarea 008)."""
-    return None
-
-
 @manejador
 async def texto_libre(update, context, con, uid):
     pedido_id, paso = _contexto_actual(con, uid)
@@ -405,12 +401,19 @@ async def texto_libre(update, context, con, uid):
         p = leer_pedido(con, pedido_id)
         if p["estado"] == "EN_AJUSTE":
             ajustes = interpretar(mensaje, p["lineas"])
-            if ajustes:
-                servicio.ajustar(con, pedido_id, uid, p["version"], ajustes)
-                p = leer_pedido(con, pedido_id)
-            else:
+            if not ajustes:
                 await enviar(update, _rotular(con, pedido_id, "repartidor", textos.USA_LOS_BOTONES))
-            return await enviar(update, textos.pedido(p), teclados.ajuste(p))
+                return await enviar(update, textos.pedido(p), teclados.ajuste(p))
+            try:
+                servicio.ajustar(con, pedido_id, uid, p["version"], ajustes)
+            except servicio.CapturaInvalida:
+                await enviar(update, _rotular(con, pedido_id, "repartidor", textos.NO_CABEN))
+                return await enviar(update, textos.pedido(p), teclados.ajuste(p))
+            # Solo cambia el borrador: el cobro espera a que la persona revise y toque «Confirmar».
+            p = leer_pedido(con, pedido_id)
+            if any(l["faltante"] or l["danada"] for l in p["lineas"]):
+                return await enviar(update, f"{textos.pedido(p)}\n\n{textos.ENTENDI}", teclados.ajuste(p))
+            return await enviar(update, textos.pedido(p), teclados.confirmar(p))
     await enviar(update, textos.AYUDA)
 
 

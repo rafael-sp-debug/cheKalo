@@ -26,11 +26,11 @@ dinero real: creación, aprobación en el banco y aviso de pagado. La voz se pue
 
 ### 2. El repartidor marca lo que faltó (0:20–1:00)
 
-**En pantalla:** bot de Telegram, `/demo`. Tocar «Hubo un problema», «Faltó 1 Refresco» dos veces, «Dañado 1» en
-galletas y «Listo». Mandar la foto y tocar «Confirmar $0.16».
+**En pantalla:** bot de Telegram, `/demo`. Escribir «faltaron 2 refrescos y una galleta rota» y tocar
+«Listo». Mandar la foto y tocar «Confirmar $0.16».
 
 > Todo pasa en Telegram, sin instalar otra app. Este es un pedido de prueba, de diecinueve centavos. El repartidor
-> toca "Hubo un problema" y marca: faltaron dos refrescos y una galleta llegó dañada. Manda una foto como evidencia.
+> lo escribe como lo diría: faltaron dos refrescos y una galleta rota. También puede usar botones. Manda una foto como evidencia.
 > El total baja solo, de diecinueve a dieciséis centavos. Lo calcula el código, y una persona lo confirma.
 
 ### 3. La tienda acepta y paga (1:00–1:45)
@@ -67,7 +67,7 @@ tocar «Actualizar lista» y mostrar el pedido en «Pagado».
 
 ## Qué no decir
 
-- Que la IA interpreta los mensajes en el bot: hoy está apagada y se usan botones.
+- Que una IA interpreta los mensajes: el bot los entiende con reglas, y si duda muestra los botones.
 - Que el dinero llega a la cuenta del equipo, si se graba con la cuenta de pruebas de Pey.
 
 ## Después de grabar

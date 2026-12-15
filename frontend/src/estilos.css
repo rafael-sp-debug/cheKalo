@@ -457,7 +457,8 @@ tbody th { font-weight: 600; }
   .cabecera nav .nav-extra { display: inline-flex; }
   .pedido-fila { grid-template-columns: 1.4fr 1.2fr .8fr .9fr; align-items: baseline; }
   .pedido-montos, .pedido-fecha { text-align: left; }
-  .sigue, .comandos-grupos { grid-template-columns: 1fr 1fr; }
+  .sigue { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+  .comandos-grupos { grid-template-columns: 1fr 1fr; }
 }
 @media (min-width: 56rem) {
   :root { --margen: var(--e-8); --sep: var(--e-24); }

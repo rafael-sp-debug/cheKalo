@@ -25,7 +25,7 @@ Un pedido de ejemplo, paso a paso, tal como lo cuenta la página. En la demo cad
 <table>
   <tr>
     <td width="50%"><img src="docs/img/paso-1.png" alt="Paso 1: el bot muestra el pedido de ejemplo"></td>
-    <td width="50%"><img src="docs/img/paso-2.png" alt="Paso 2: el repartidor marca lo que faltó con botones y el bot arma el desglose"></td>
+    <td width="50%"><img src="docs/img/paso-2.png" alt="Paso 2: el repartidor marca lo que faltó y el bot arma el desglose"></td>
   </tr>
   <tr>
     <td><b>1. Llega.</b> El bot muestra lo que el proveedor mandó en la nota; el repartidor elige entre entrega completa o un problema.</td>
@@ -111,11 +111,9 @@ La página lista los diez pedidos de demo más recientes, sin nombres ni teléfo
 
 ## Lo que sigue
 
-Hoy funciona en Telegram, con botones y cobro por CoDi. Esto es lo que queremos agregar:
+Hoy funciona en Telegram, con botones o con palabras, y cobra por CoDi. Esto es lo que queremos agregar:
 
 - **WhatsApp:** el mismo recorrido, en la app que las tiendas ya usan.
-- **Contarlo con tus palabras:** escribir "faltaron 2 refrescos" y que el bot lo entienda. El total lo seguirá
-  calculando el código y confirmando una persona.
 - **Alta de proveedores en línea:** que cada proveedor se registre y conecte su cuenta sin ayuda del equipo.
 - **Reporte de faltantes:** qué productos faltan o se dañan más, por ruta y por semana.
 

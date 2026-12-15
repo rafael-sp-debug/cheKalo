@@ -34,7 +34,7 @@ describe("Recorrido", () => {
     act(() => fijarVisible(bloque(2), true));
     expect(screen.getByRole("link", { name: "Paso 2: Faltante" })).toHaveAttribute("aria-current", "step");
     expect(screen.getByRole("link", { name: "Paso 1: Llega" })).not.toHaveAttribute("aria-current");
-    expect(aviso()).toHaveTextContent("Paso 2 de 6: Marca lo que faltó con botones");
+    expect(aviso()).toHaveTextContent("Paso 2 de 6: Marca lo que faltó");
   });
 
   it("los 6 títulos y el mensaje del repartidor existen sin simular scroll", () => {
