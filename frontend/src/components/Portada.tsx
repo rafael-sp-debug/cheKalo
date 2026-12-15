@@ -20,6 +20,7 @@ export function Cabecera() {
           <a className="nav-extra" href="#como-funciona">Cómo funciona</a>
           <a href="#pruebalo">Pruébalo</a>
           <a className="nav-extra" href="#pedidos">Pedidos</a>
+          <a className="nav-extra" href="#codigo">Código</a>
         </nav>
       </div>
     </header>

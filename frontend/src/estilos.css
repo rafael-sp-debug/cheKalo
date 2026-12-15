@@ -151,7 +151,7 @@ main > section { padding-inline: var(--gut); }
 
 /* Secciones: cada una es una banda a todo el ancho */
 .seccion { padding-block: var(--sep); background: var(--fondo); color: var(--tinta); scroll-margin-top: calc(var(--alto-cab) + var(--e-4)); }
-#video, #pedidos { background: var(--kraft); }
+#video, #pedidos, #codigo { background: var(--kraft); }
 #conexion { background: var(--noche); }
 .portada .boton { background: transparent; color: var(--tinta); border-color: var(--borde-control); }
 .portada .boton:hover { background: var(--velo); }
@@ -533,6 +533,16 @@ tbody th { font-weight: 600; }
 .o-falta { fill: var(--fondo); stroke: var(--p-acento); stroke-width: 2; stroke-dasharray: 5 4; }
 .o-clavo { stroke: var(--carton-hondo); stroke-width: 4; stroke-linecap: round; }
 .o-ranura { stroke: var(--claro-borde); stroke-width: 3; stroke-linecap: round; }
+
+.codigo-cuerpo { display: grid; gap: var(--e-8); align-items: center; }
+.codigo-cuerpo .intro { margin-bottom: var(--e-6); }
+.codigo-archivos { list-style: none; margin: 0; padding: 0 var(--e-6); background: var(--superficie); border-radius: var(--r-md); box-shadow: var(--sombra); }
+.codigo-archivos li { padding-block: var(--e-6) var(--e-3); }
+.codigo-archivos li + li { border-top: 2px dashed var(--linea); }
+.codigo-archivos h3 { font-size: 1.125rem; margin-bottom: var(--e-1); }
+.codigo-archivos p { margin: 0; color: var(--tenue); }
+.codigo-archivos a { display: inline-flex; align-items: center; min-height: 44px; font: 600 .875rem/1.4 var(--mono); color: var(--acento); overflow-wrap: anywhere; }
+@media (min-width: 64rem) { .codigo-cuerpo { grid-template-columns: 2fr 3fr; gap: var(--e-12); } }
 
 .pie { margin: 0; padding: var(--e-12) var(--gut); background: var(--noche); color: var(--tenue); }
 .pie-titulo { font-weight: 700; color: var(--tinta); }
