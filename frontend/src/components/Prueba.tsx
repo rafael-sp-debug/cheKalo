@@ -9,44 +9,44 @@ export function Prueba({ config, recargar }: { config: Remoto<Config>; recargar:
     <Revelar as="section" id="pruebalo" className="seccion" aria-labelledby="t-prueba">
       <h2 id="t-prueba">Pruébalo tú</h2>
       <p className="intro">
-        Toca los botones del teléfono: haces de repartidor y de tienda, y ves cómo baja el cobro a lo que llegó.
+        Dos personas, dos teléfonos: el repartidor marca lo que llegó y la tienda paga solo eso. Toca los botones de cada uno.
         Es una simulación; para un cobro real de centavos, usa el bot en Telegram.
       </p>
       <div className="prueba">
         <DemoTelefono />
         <div className="prueba-real">
-          <h3>Con cobro real, en Telegram</h3>
-          <div className="prueba-accion">
-          {config.estado === "cargando" && <p>Revisando si la demo está activa…</p>}
-          {config.estado === "error" && (
-            <>
-              <p className="error">No pudimos saber si la demo está activa ({config.mensaje}).</p>
-              <button type="button" className="boton" onClick={recargar}>Reintentar</button>
-            </>
-          )}
-          {config.estado === "listo" && config.datos.botUsuario && (
-            <a
-              className="boton primario"
-              href={`https://t.me/${config.datos.botUsuario}?start=demo`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Abrir la demo en Telegram<span className="sr-only"> (se abre en otra pestaña)</span>
-            </a>
-          )}
-          {config.estado === "listo" && !config.datos.botUsuario && (
-            <p className="pronto">La demo en Telegram se activa pronto.</p>
-          )}
+          <div className="prueba-real-cab">
+            <div>
+              <h3>Con cobro real, en Telegram</h3>
+              <p>Haces los dos papeles en tu propio chat: cada mensaje dice si te toca ser repartidor o tienda.</p>
+            </div>
+            <div className="prueba-accion">
+            {config.estado === "cargando" && <p>Revisando si la demo está activa…</p>}
+            {config.estado === "error" && (
+              <>
+                <p className="error">No pudimos saber si la demo está activa ({config.mensaje}).</p>
+                <button type="button" className="boton" onClick={recargar}>Reintentar</button>
+              </>
+            )}
+            {config.estado === "listo" && config.datos.botUsuario && (
+              <a
+                className="boton primario"
+                href={`https://t.me/${config.datos.botUsuario}?start=demo`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Abrir la demo en Telegram<span className="sr-only"> (se abre en otra pestaña)</span>
+              </a>
+            )}
+            {config.estado === "listo" && !config.datos.botUsuario && (
+              <p className="pronto">La demo en Telegram se activa pronto.</p>
+            )}
+            </div>
           </div>
-          <h4>Qué necesitas</h4>
           <ul className="requisitos">
-            <li>Telegram en tu teléfono.</li>
-            <li>Un banco con CoDi activo en el mismo número que usas en Telegram.</li>
-            <li>
-              Es una demo con centavos: tú haces de repartidor y de tienda, y el cobro de $0.16 llega a la cuenta del
-              equipo, que hace de proveedor. El bot toma tu número del contacto que compartes; nunca lo escribes,
-              así que nadie puede mandarle cobros a otra persona.
-            </li>
+            <li><strong>Telegram en tu teléfono</strong>Compartes tu contacto con un botón. Nunca escribes el número, así que nadie puede mandarle cobros a otra persona.</li>
+            <li><strong>Un banco con CoDi activo</strong>En el mismo número que usas en Telegram. Ahí te llega el cobro para aprobarlo.</li>
+            <li><strong>Unos centavos</strong>El cobro de ejemplo es de $0.16 y llega a la cuenta del equipo, que hace de proveedor.</li>
           </ul>
         </div>
       </div>

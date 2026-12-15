@@ -231,7 +231,6 @@ main > section { padding-inline: var(--gut); }
 .burbuja { display: flex; flex-direction: column; max-width: 88%; padding: var(--e-2) var(--e-3); border-radius: var(--r-ch); background: var(--fondo); border: 1px solid var(--linea); }
 .burbuja.bot { align-self: flex-start; }
 .burbuja.repartidor { align-self: flex-end; background: var(--acento-suave); border-color: var(--acento-suave); }
-.quien { font-size: .8125rem; font-weight: 700; color: var(--tenue); margin-bottom: 2px; }
 .linea { display: block; }
 .opciones { margin-top: var(--e-2); font-size: .8125rem; color: var(--tenue); }
 .nota-chat { margin: var(--e-3) 0 0; font-size: .9375rem; color: var(--tenue); }
@@ -332,8 +331,20 @@ tbody th { font-weight: 600; }
 
 /* Demo simulada dentro del teléfono */
 .demo-tel { min-width: 0; }
+.demo-turno { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--e-2) var(--e-4); min-height: 3.25rem; margin: 0 auto var(--e-4); text-align: center; font-size: 1.0625rem; }
+.demo-turno p { margin: 0; }
+.demo-pestanas { display: grid; grid-template-columns: 1fr 1fr; max-width: 21rem; margin: 0 auto var(--e-4); padding: 4px; background: var(--kraft); border-radius: var(--r-md); }
+.demo-pestanas button { min-height: 44px; border: 0; border-radius: var(--r-ch); background: none; color: var(--tinta); font: 600 1rem/1.2 var(--sans); cursor: pointer; }
+.demo-pestanas [aria-pressed="true"] { background: var(--superficie); color: var(--p-acento); box-shadow: 0 1px 2px rgb(26 25 21 / .15); }
+.demo-lado[data-oculto] { display: none; }
+.demo-duenio { display: flex; align-items: center; justify-content: center; gap: var(--e-2); min-height: 1.75rem; margin: 0 0 var(--e-3); font-weight: 700; }
+.demo-duenio span { padding: 2px 10px; border-radius: 999px; background: var(--p-acento); color: var(--superficie); font-size: .8125rem; }
+.demo-lado .telefono { transition: box-shadow var(--dur-normal) var(--curva); }
+.demo-lado[data-activo] .telefono { box-shadow: 0 0 0 4px var(--ambar-claro), 0 24px 48px -12px rgb(26 25 21 / .35); }
+.demo-lado[data-rol="tienda"] .avatar { background: var(--carton-hondo); }
+.demo-espera { margin: var(--e-4) auto 0; max-width: 15rem; text-align: center; color: var(--p-tenue); font-size: .8125rem; }
 .demo-tel .telefono { width: min(100%, 21rem); }
-.demo-tel .telefono-pantalla { aspect-ratio: auto; height: clamp(30rem, calc(100vh - 9rem), 40rem); }
+.demo-tel .telefono-pantalla { aspect-ratio: auto; height: clamp(27rem, calc(100vh - 15rem), 33rem); }
 .demo-tel .telefono-contenido { padding: 0; overflow: hidden; }
 .demo-mensajes { flex: 1; min-height: 0; overflow-y: auto; padding: var(--e-3); scroll-behavior: smooth; }
 .demo-teclado { flex: none; padding: var(--e-2); background: var(--superficie); border-top: 1px solid var(--p-linea); }
@@ -368,7 +379,9 @@ tbody th { font-weight: 600; }
 .aviso-para { font-size: .8125rem; color: var(--p-tenue); }
 .aviso-banco .teclas { margin-top: var(--e-3); grid-template-columns: 1fr 1fr; }
 .demo-tel .nota-chat { text-align: center; }
-.prueba-real h4 { font-size: 1.0625rem; margin: var(--e-6) 0 var(--e-2); }
+.prueba-real { padding: var(--e-6); background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--r-md); }
+.prueba-real-cab { display: grid; gap: var(--e-4); }
+.prueba-real-cab p { margin: 0; color: var(--tenue); }
 
 /* Viaje del cobro */
 .viaje { display: grid; gap: var(--e-6); margin-top: var(--e-6); align-items: center; }
@@ -408,14 +421,16 @@ tbody th { font-weight: 600; }
 .explica-rol { font-family: var(--mono); font-size: .8125rem; color: var(--tenue); margin-bottom: 2px; }
 .viaje-dinero { margin: auto 0 0; padding-top: var(--e-3); border-top: 1px solid var(--linea); }
 .viaje-dinero span { display: block; font-size: .875rem; color: var(--tenue); }
-.viaje-pasos { --dur-barra: 900ms; position: relative; list-style: none; display: grid; grid-template-columns: repeat(7, 1fr); margin: var(--e-4) 0; padding: 0; }
+.viaje-pasos { list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 0; padding: 0; }
 .viaje-pasos li { position: relative; z-index: 1; display: grid; justify-items: center; }
-/* Una sola barra detrás de los números: el riel (before) y lo avanzado (after), que se desliza hasta el paso actual. */
-.viaje-pasos::before, .viaje-pasos::after {
-  content: ""; position: absolute; top: calc(50% - 2px); left: calc(100% / 14); right: calc(100% / 14); height: 4px; border-radius: 2px; background: var(--claro-linea);
-}
-.viaje-pasos::after { background: var(--ambar-claro); transform: scaleX(var(--avance)); transform-origin: left; transition: transform var(--dur-barra) cubic-bezier(.65, 0, .35, 1); }
-.viaje-pasos button { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; background: none; border: 0; color: var(--tinta); cursor: pointer; }
+/* Detrás de los números: el riel, lo avanzado y la punta que viaja hacia el siguiente. */
+/* La punta mide todo el riel para moverse en %; lo que sobra a la derecha se recorta. */
+.viaje-linea { position: relative; margin: var(--e-4) 0; overflow-x: clip; }
+.viaje-riel { position: absolute; top: calc(50% - 2px); left: calc(100% / 14); right: calc(100% / 14); height: 4px; border-radius: 2px; background: var(--claro-linea); }
+.viaje-lleno, .viaje-punta { position: absolute; inset: 0; will-change: transform; }
+.viaje-lleno { border-radius: 2px; background: var(--ambar-claro); transform-origin: left; }
+.viaje-punta::before { content: ""; position: absolute; left: -5px; top: -3px; width: 10px; height: 10px; border-radius: 50%; background: var(--foco-claro); box-shadow: 0 0 10px 3px rgb(232 177 94 / .7); }
+.viaje-pasos button { width: min(44px, 100%); height: 44px; padding: 0; display: grid; place-items: center; background: none; border: 0; color: var(--tinta); cursor: pointer; }
 .viaje-pasos span {
   width: 2rem; height: 2rem; display: grid; place-items: center; font: 700 1rem/1 var(--mono); background: var(--noche); border: 2px solid var(--borde-control); border-radius: 50%;
   transition: color var(--dur-normal) var(--curva), background-color var(--dur-normal) var(--curva), border-color var(--dur-normal) var(--curva), box-shadow var(--dur-normal) var(--curva);
@@ -423,27 +438,32 @@ tbody th { font-weight: 600; }
 .viaje-pasos button:hover span { background: linear-gradient(var(--velo), var(--velo)) var(--noche); }
 .viaje-pasos [data-hecho] span { border-color: var(--ambar-claro); color: var(--ambar-claro); }
 .viaje-pasos [aria-current] span, .viaje-pasos [aria-current]:hover span { background: var(--ambar-claro); border-color: var(--ambar-claro); color: var(--p-tinta); box-shadow: 0 0 0 4px rgb(232 177 94 / .25); }
-/* El número se enciende cuando la barra le llega. */
-.viaje-pasos [aria-current] span { transition-delay: calc(var(--dur-barra) * .7); }
 .viaje-controles { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: var(--e-2); }
+.viaje-velocidad { grid-column: 1 / -1; }
 .viaje-controles .boton { padding-inline: var(--e-2); background: transparent; color: var(--tinta); border-color: var(--borde-control); }
 .viaje-controles .boton:hover:not(:disabled) { background: var(--velo); }
 .viaje-controles .boton:disabled { opacity: .45; cursor: default; }
 
 /* Cierre */
-.cierre { display: grid; gap: var(--e-4); }
-.nota-pedido { position: relative; background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--r-md); padding: var(--e-4) var(--e-4) 3.5rem; overflow: hidden; }
-.nota-fila { display: flex; justify-content: space-between; margin: 0 0 var(--e-2); }
+.cierre { display: grid; gap: var(--e-4); justify-items: center; }
+.cierre-ticket { filter: drop-shadow(0 8px 14px rgb(26 25 21 / .18)); }
+.cierre-ticket .ticket { rotate: none; padding-block: 1.75rem; }
 .sello-pagado {
-  position: absolute; right: var(--e-3); bottom: var(--e-2); padding: .1rem .6rem; color: var(--acento); border: 2px solid var(--acento); border-radius: var(--r-ch);
-  font-family: var(--mono); font-weight: 700; font-size: 1.4rem; text-transform: uppercase; letter-spacing: .08em; rotate: -6deg;
+  display: block; width: fit-content; margin: var(--e-3) auto 0; padding: .1rem .6rem; color: var(--p-acento); border: 2px solid var(--p-acento); border-radius: var(--r-ch);
+  font-family: var(--mono); font-weight: 700; font-size: 1.25rem; text-transform: uppercase; letter-spacing: .08em; rotate: -4deg;
 }
+/* En el escenario sobra alto: se reparte arriba y abajo. */
+.vista > .cierre { margin-block: auto; }
+.cierre-avisos { list-style: none; width: 100%; margin: 0; padding: 0; display: grid; gap: var(--e-2); }
+.cierre-aviso { padding: var(--e-3) var(--e-4); background: var(--superficie); border-left: 4px solid var(--p-acento); border-radius: var(--r-ch); color: var(--p-tinta); font-size: .9375rem; line-height: 1.4; }
+.cierre-aviso strong { display: block; }
 
 /* Prueba, pedidos, video */
 .prueba { display: grid; gap: var(--e-8); margin-top: var(--e-6); }
 .prueba h3 { font-size: 1.25rem; margin-bottom: var(--e-2); }
-.requisitos { margin: 0; padding-left: 1.2rem; }
-.requisitos li { margin-bottom: var(--e-2); }
+.requisitos { list-style: none; margin: var(--e-6) 0 0; padding: 0; display: grid; gap: var(--e-4) var(--e-8); }
+.requisitos li { padding-top: var(--e-3); border-top: 1px solid var(--linea); color: var(--tenue); }
+.requisitos strong { display: block; margin-bottom: var(--e-1); color: var(--tinta); }
 .pronto { font-weight: 600; padding: var(--e-3) var(--e-4); border: 1px solid var(--linea); border-radius: var(--r-ch); background: var(--superficie); display: inline-block; }
 .estado-lista { padding: var(--e-4); border: 1px solid var(--linea); border-radius: var(--r-md); background: var(--superficie); }
 .pedidos { list-style: none; margin: 0; padding: 0; background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--r-md); overflow: hidden; }
@@ -488,7 +508,7 @@ tbody th { font-weight: 600; }
 @media (min-width: 56rem) {
   :root { --margen: var(--e-8); --sep: var(--e-24); }
   .portada { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--e-16); padding-top: var(--e-16); }
-  .ticket-caja { justify-self: end; }
+  .portada .ticket-caja { justify-self: end; }
   .recorrido-escritorio { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--e-12); margin-top: var(--e-8); }
   .pasos-caja { margin-top: 0; }
   .paso { min-height: 70vh; display: flex; flex-direction: column; justify-content: center; padding: var(--e-8) 0; }
@@ -501,21 +521,27 @@ tbody th { font-weight: 600; }
   }
   .escenario .pasos-caja { margin: 0; }
   .escenario .pasos a { min-height: 48px; }
-  .escenario .chat-lista { gap: var(--e-2); }
-  .escenario .nota-chat { margin-top: var(--e-2); font-size: .875rem; line-height: 1.4; text-align: center; }
+    .escenario .nota-chat { margin-top: var(--e-2); font-size: .875rem; line-height: 1.4; text-align: center; }
   /* En los pasos el teléfono va ancho y alto: se prioriza que se lea bien sobre la proporción real. */
   .escenario .telefono { width: min(100%, 23rem); height: 100%; aspect-ratio: auto; }
   .escenario .telefono-pantalla { height: 100%; aspect-ratio: auto; min-height: 0; }
   .escenario .telefono-contenido { font-size: 1rem; line-height: 1.4; padding: var(--e-3); }
+  .cierre-avisos { grid-template-columns: 1fr 1fr; }
   .escenario .chat-lista { gap: var(--e-2); }
   .escenario .chat, .escenario .celular-caja { height: 100%; display: flex; flex-direction: column; align-items: center; }
   .escenario .chat .telefono, .escenario .celular-caja .telefono { flex: 1; min-height: 0; }
-  .escenario .chip { font-size: .8125rem; padding: 3px 10px; }
+  .escenario .chip { font-size: .8125rem; }
   .escenario .celular-cuerpo { padding: var(--e-4); }
   .escenario .celular-monto { font-size: 2rem; margin-bottom: var(--e-2); }
   .escenario .celular dl { margin-bottom: var(--e-3); font-size: .9375rem; line-height: 1.4; }
   .escenario-vista { flex: 1; min-height: 0; position: relative; }
-  .prueba { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--e-16); align-items: center; }
+  .prueba { gap: var(--e-12); }
+  .demo-pestanas { display: none; }
+  .demo-par { display: grid; grid-template-columns: repeat(2, minmax(0, 21rem)); justify-content: center; gap: var(--e-16); }
+  .demo-lado[data-oculto] { display: block; }
+  .prueba-real { padding: var(--e-8); }
+  .prueba-real-cab { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--e-8); }
+  .requisitos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .viaje { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--e-12); }
 }
 
@@ -524,6 +550,9 @@ tbody th { font-weight: 600; }
   .escenario { gap: var(--e-2); padding: var(--e-3); }
   .escenario .pasos a { min-height: 40px; }
   .escenario .telefono-estado { height: 22px; }
+  .escenario .telefono-contenido { font-size: .875rem; padding: var(--e-2); }
+  .cierre { gap: var(--e-3); }
+  .cierre-ticket .ticket { padding-block: 1.25rem; font-size: .875rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -541,9 +570,8 @@ tbody th { font-weight: 600; }
 
 /* Mensajes compactos del chat */
 .linea-total { margin-top: 2px; font-weight: 700; }
-.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.chips { display: grid; gap: 4px; margin-top: var(--e-2); }
 .chip {
-  padding: 2px 8px; font-size: .75rem; font-weight: 600; color: var(--p-acento);
-  border: 1px solid var(--p-linea); border-radius: 999px; background: var(--fondo);
+  padding: 4px 12px; font-size: .75rem; font-weight: 600; text-align: center; color: var(--p-acento);
+  border: 1px solid var(--p-linea); border-radius: var(--r-ch); background: var(--fondo);
 }
-.burbuja.repartidor .chip { background: var(--p-acento); border-color: var(--p-acento); color: var(--superficie); }

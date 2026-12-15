@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { DemoTelefono } from "../components/DemoTelefono";
 
-const log = () => screen.getByRole("log", { name: "Mensajes de la demo" });
+const log = (quien: "repartidor" | "tienda" = "repartidor") => screen.getByRole("log", { name: `Mensajes: ${quien}` });
 
 describe("Demo simulada en el teléfono", () => {
   it("recorre el flujo con faltantes y termina pagado por lo que llegó", async () => {
@@ -20,13 +20,21 @@ describe("Demo simulada en el teléfono", () => {
     await u.click(screen.getByRole("button", { name: "Listo" }));
     await u.click(screen.getByRole("button", { name: "Seguir sin foto" }));
     expect(within(log()).getByText("Refrescos: 10 → 8")).toBeInTheDocument();
+    expect(screen.getByText("Eres el repartidor.")).toBeInTheDocument();
+    expect(within(log("tienda")).queryByRole("listitem")).not.toBeInTheDocument();
     await u.click(screen.getByRole("button", { name: "Confirmar $0.16" }));
+    // El turno y los botones pasan al teléfono de la tienda.
+    expect(screen.getByText("Ahora eres la tienda.")).toBeInTheDocument();
+    expect(within(log("tienda")).getByText("A pagar: $0.16")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Teléfono del repartidor" })).queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tienda" })).toHaveAttribute("aria-pressed", "true");
     await u.click(screen.getByRole("button", { name: "Aceptar y pagar $0.16" }));
 
     const banco = screen.getByRole("dialog", { name: /Cobro CoDi/ });
     expect(within(banco).getByRole("button", { name: "Aprobar" })).toHaveFocus();
     await u.click(within(banco).getByRole("button", { name: "Aprobar" }));
-    expect(within(log()).getByText("Pagado: $0.16 ✓")).toBeInTheDocument();
+    expect(within(log("tienda")).getByText("Pagado: $0.16 ✓")).toBeInTheDocument();
+    expect(within(log()).getByText("La tienda pagó $0.16 ✓")).toBeInTheDocument();
 
     const reinicio = screen.getByRole("button", { name: "Empezar de nuevo" });
     expect(reinicio).toHaveFocus();
@@ -44,5 +52,6 @@ describe("Demo simulada en el teléfono", () => {
     }
     await u.click(screen.getByRole("button", { name: "Listo" }));
     expect(within(log()).getByText(/quedó cancelado/)).toBeInTheDocument();
+    expect(within(log("tienda")).getByText(/No se te cobra/)).toBeInTheDocument();
   });
 });
