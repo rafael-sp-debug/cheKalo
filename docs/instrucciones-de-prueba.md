@@ -3,7 +3,7 @@
 
 # Cómo probar cheKalo
 
-La prueba completa toma unos 5 minutos. Haces de repartidor y de tienda en un pedido de ejemplo, y al final pagas
+La prueba toma unos 5 minutos. Haces de repartidor y tienda en un pedido de ejemplo, y al final pagas
 16 centavos desde la app de tu banco con CoDi.
 
 ## Qué necesitas
@@ -13,7 +13,7 @@ La prueba completa toma unos 5 minutos. Haces de repartidor y de tienda en un pe
   menos el pago.
 - Un número de México: CoDi no cobra a números de otros países.
 
-El cobro llega a la cuenta del equipo, que hace de proveedor. cheKalo no guarda dinero ni pide datos bancarios.
+El pago llega a una cuenta de pruebas de Pey y no se devuelve. cheKalo no guarda dinero ni pide datos bancarios.
 
 ## Antes de empezar: la página
 
@@ -30,7 +30,7 @@ entre el bot, cheKalo, Pey y tu banco. Al final están los últimos pedidos de l
 4. **Marca lo que faltó.** Escribe «faltaron 2 refrescos y 1 galleta», o toca «Hubo un problema». Toca dos veces «Faltó 1» en los refrescos y una vez en las
    galletas. Si te equivocas, toca
    «Reiniciar». Al terminar, toca «Listo».
-5. **Manda la evidencia.** El bot pide una foto de lo dañado o de lo que sí llegó. Manda cualquier foto o toca
+5. **Manda la evidencia.** El bot pide una foto de lo dañado o de lo que sí llegó. Manda cualquiera o toca
    «Seguir sin foto». La foto acompaña al desglose; no cambia el total.
 6. **Confirma el total.** El bot recalcula con lo que llegó y muestra **$0.16**. Toca «Confirmar $0.16».
 7. **Como tienda, revisa y acepta.** Ahora el bot te habla como tienda: ves el desglose por artículo y la foto. Toca

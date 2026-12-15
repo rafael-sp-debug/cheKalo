@@ -310,7 +310,7 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
                     <p className="celular-barra">Mi banco <span>(maqueta)</span></p>
                     <p className="celular-aviso">Solicitud de cobro CoDi</p>
                     <p className="celular-monto num">{dinero(total)}</p>
-                    <p className="aviso-para">Para: cuenta del proveedor (en la demo, el equipo)</p>
+                    <p className="aviso-para">Para: cuenta del proveedor (en la demo, una de pruebas de Pey)</p>
                     <div className="teclas">
                       <button type="button" className="tecla principal" onClick={aprobar}>Aprobar</button>
                       <button type="button" className="tecla" onClick={rechazar}>Rechazar</button>

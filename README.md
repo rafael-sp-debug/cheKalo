@@ -80,7 +80,7 @@ Con precios reales el mismo pedido se ve así:
 
 ## Pruébalo tú
 
-La demo corre en Telegram: tú haces de repartidor y de tienda, y el cobro de $0.16 llega a la cuenta del equipo.
+La demo corre en Telegram: tú haces de repartidor y de tienda, y el cobro de $0.16 llega a una cuenta de pruebas de Pey y no se devuelve.
 Necesitas Telegram y un banco con CoDi activo en el mismo número. Entra con `/demo` en el bot (el enlace aparece en la
 página cuando el bot de producción está activo). Puedes pagar con el cobro que llega a tu banco o con un código QR, y al
 pagar recibes un enlace al comprobante. Cada persona puede hacer hasta 3 cobros de demo cada 24 horas.

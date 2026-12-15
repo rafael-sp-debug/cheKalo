@@ -875,7 +875,7 @@ Límites, aplicados en `cobros/servicio.py` y no en el bot:
 
 La demo no exige la verificación de $0.01, porque el propio pedido cuesta centavos; sí exige aceptar el cobro. Los pedidos demo llevan `repartidor_id`, así que nadie ve los de otra persona.
 
-Los centavos llegan a la cuenta ligada a la llave, que es la del equipo como vendedor de su propia demo. No se concentra dinero de terceros. Un proveedor real necesita su propia cuenta (`pey_bank_account_id`); sin ella, `CuentaNoLista`.
+Los centavos llegan a la cuenta ligada a la llave: hoy, la de pruebas de Pey, que no los devuelve. No se concentra dinero de terceros. Un proveedor real necesita su propia cuenta (`pey_bank_account_id`); sin ella, `CuentaNoLista`.
 
 Quien no tenga Telegram o CoDi puede abrir la página pública: explica el recorrido, muestra el video y lista los últimos pedidos demo con estado y monto, **sin nombres ni teléfonos**. La página debe decir que hace falta un banco con CoDi activo en el mismo número.
 
