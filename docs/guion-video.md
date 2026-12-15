@@ -52,7 +52,7 @@ tocar «Actualizar lista» y mostrar el pedido en «Pagado».
 
 ### 5. Qué pasa si algo falla (2:05–2:35)
 
-**En pantalla:** sección «Cómo viaja el cobro»; tocar «Pey» y «Aviso de pago».
+**En pantalla:** sección «Cómo viaja el cobro»; dejar que avance hasta «El dinero viaja» y tocar el paso 6, «Aviso de pago».
 
 > ¿Y si algo falla? Cada aviso de Pey se verifica con su firma. Si el aviso se pierde, cheKalo consulta cada minuto
 > y cierra el pedido de todos modos. Si el cobro vence, se puede pedir otro, y los avisos repetidos no cuentan dos

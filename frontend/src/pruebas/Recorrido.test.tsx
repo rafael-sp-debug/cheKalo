@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Conexion } from "../components/Conexion";
@@ -110,12 +110,30 @@ describe("Recorrido", () => {
 });
 
 describe("Cómo viaja el cobro", () => {
-  it("el diagrama explica el nodo que se toca", async () => {
+  it("cada paso dice qué pasa y dónde está el dinero", async () => {
     const u = userEvent.setup();
     render(<Conexion />);
     expect(screen.getByRole("heading", { name: "Cómo viaja el cobro" })).toBeInTheDocument();
-    await u.click(screen.getByRole("button", { name: /Aviso de pago/ }));
-    expect(screen.getByRole("button", { name: /Aviso de pago/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("En la cuenta de la tienda")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Paso 6: Aviso de pago" }));
+    expect(screen.getByRole("button", { name: "Paso 6: Aviso de pago" })).toHaveAttribute("aria-current", "step");
     expect(screen.getByText(/consulta a Pey cada minuto/)).toBeInTheDocument();
+    expect(screen.getByText("En la cuenta del proveedor")).toBeInTheDocument();
+  });
+
+  it("avanza sola, se detiene en el último paso y elegir uno la pausa", async () => {
+    vi.useFakeTimers();
+    try {
+      render(<Conexion />);
+      await act(async () => {});
+      expect(screen.getByText("Paso 1 de 7")).toBeInTheDocument();
+      for (let i = 0; i < 8; i++) await act(async () => { vi.advanceTimersByTime(6500); });
+      expect(screen.getByText("Paso 7 de 7")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Ver otra vez" }));
+      expect(screen.getByText("Paso 1 de 7")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+      await act(async () => { vi.advanceTimersByTime(20000); });
+      expect(screen.getByText("Paso 2 de 7")).toBeInTheDocument();
+    } finally { vi.useRealTimers(); }
   });
 });
