@@ -43,9 +43,15 @@ entre el bot, cheKalo, Pey y tu banco. Al final están los últimos pedidos de l
    «Aceptar y pagar $0.16». También puedes tocar «Objetar» y escribir el motivo; el pedido regresa al repartidor
    para corregirlo.
 8. **Aprueba en tu banco.** Te llega una solicitud de cobro CoDi por $0.16 en la app de tu banco. Tienes **6
-   minutos** para aprobarla.
+   minutos** para aprobarla. Antes compara el código de 4 caracteres del chat con el que muestre tu banco: si ves
+   otro, no la apruebes.
+   **O paga con QR:** en el paso 7 toca «Aceptar y pagar con código QR». El bot manda una imagen; ábrela en una
+   computadora y escanéala con la app de tu banco. Págala una sola vez.
 9. **Listo.** Al confirmarse el pago, el bot avisa que el pedido quedó pagado, y el pedido aparece como «Pagado» en
-   la lista de la página (toca «Actualizar lista»).
+   la lista de la página (toca «Actualizar lista»). Abre el enlace «Comprobante» del aviso: muestra lo que se pidió,
+   lo que llegó y lo que pagaste.
+10. **Mira el día del proveedor.** Escribe `/resumen`: lo cobrado hoy, lo que falta por cobrar y lo que más faltó,
+    solo con tus pedidos de ejemplo.
 
 ## Qué conviene observar
 
@@ -64,7 +70,7 @@ entre el bot, cheKalo, Pey y tu banco. Al final están los últimos pedidos de l
 | «Ese número no es de México…» | CoDi solo cobra a números mexicanos. |
 | «Ya creaste muchos pedidos de ejemplo hoy» | La demo tiene un límite diario por persona para cuidar los cobros reales. |
 | «Estamos confirmando si el cobro salió» | Pey no respondió a tiempo. No se manda otro cobro hasta saber qué pasó; espera un minuto. |
-| No llega nada a tu banco | Revisa que CoDi esté activo en el mismo número que Telegram. Al vencer los 6 minutos puedes pedir otro cobro. |
+| No llega nada a tu banco | Revisa que CoDi esté activo en el mismo número que Telegram. Cuando el bot avise que el cobro venció (unos 8 minutos), toca «Pagar con código QR» o pide otro cobro. |
 | «Los cobros están pausados por ahora» | El equipo detuvo los cobros reales; el resto del recorrido funciona. |
 
 Para volver a empezar, escribe `/demo` otra vez.

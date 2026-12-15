@@ -11,7 +11,8 @@ def rotulo(rol: str, texto: str) -> str:
 
 
 AYUDA = ("Hola. Con este bot se cobra lo que de verdad llegó.\n"
-         "• Proveedor: mándame tu Excel de pedidos. /invitar crea un enlace para tus repartidores.\n"
+         "• Proveedor: mándame tu Excel de pedidos. /invitar crea un enlace para tus repartidores "
+         "y /resumen muestra cómo va tu día.\n"
          "• Repartidor: /entregas muestra tus pedidos.\n"
          "• Tienda: /pedidos muestra lo que tienes por revisar o pagar.\n"
          "• ¿Quieres probarlo? /demo crea un pedido de ejemplo y te cobra unos centavos.")
@@ -22,6 +23,7 @@ COMANDOS = (
     ("entregas", "Repartidor: tus entregas pendientes"),
     ("invitar", "Proveedor: enlace para un repartidor"),
     ("cancelar", "Proveedor: cancelar un pedido"),
+    ("resumen", "Proveedor: cómo va tu día"),
     ("ayuda", "Qué puede hacer el bot"),
 )
 PEDIR_CONTACTO = ("Para ver tus pedidos necesito tu número. Toca «Compartir mi teléfono».\n"
@@ -58,6 +60,14 @@ DEMO_INTRO = ("Vas a hacer todo el recorrido tú solo. Primero, como repartidor,
               "luego, como tienda, acepta y paga unos centavos desde la app de tu banco.\n"
               "Para ver cómo se cobra solo lo que llegó, escribe «faltaron 2 refrescos y 1 galleta» "
               "o toca «Hubo un problema» y márcalo con los botones: el cobro baja de $0.19 a $0.16.")
+SIN_RESUMEN = ("El resumen es para proveedores. ¿Quieres verlo con un ejemplo? Usa /demo, haz el recorrido "
+               "y vuelve a tocar /resumen.")
+QR_FALLIDO = "No se pudo crear el código QR. Puedes intentarlo otra vez o pedir que el cobro llegue a tu banco."
+QR_PREPARANDO = "Tu cobro se está preparando. Espera unos segundos. Si no te llega nada, vuelve a tocar el botón."
+QR_VENCIDO = ("Ese código QR ya venció; no lo uses. En unos minutos puedes pedir otro.\n"
+              "Si ya lo pagaste, espera: te aviso cuando se confirme.")
+QR_ESPERA = "Si prefieres pagar con código QR, podrás pedirlo cuando este cobro venza."
+MAX_FOLIO_FOTO = 60  # el texto de una foto no pasa de 1024 caracteres y el folio del Excel no tiene límite
 FOTO_SIN_PEDIDO = "No sé de qué pedido es la foto. Abre uno con /entregas."
 
 # Por `codigo`, no por clase: así el bot no importa nada de cobros.
@@ -134,18 +144,59 @@ def para_tienda(p: dict) -> str:
     return rotulo("tienda", texto) if p.get("es_demo") else texto
 
 
-def cobro(estado: str, monto_centavos: int, verificacion: bool = False) -> str:
+def buscar_codigo(codigo: str) -> str:
+    return f"En tu banco busca el código {codigo}. Si ves otro código, no lo apruebes."
+
+
+def foto_qr(folio: str, monto_centavos: int, segundos: int, codigo: str) -> str:
+    if len(folio) > MAX_FOLIO_FOTO:
+        folio = folio[:MAX_FOLIO_FOTO] + "…"
+    minutos = segundos // 60  # hacia abajo: nunca promete más tiempo del que queda
+    quedan = ("Te queda menos de 1 minuto" if minutos < 1 else "Te queda 1 minuto" if minutos == 1
+              else f"Te quedan {minutos} minutos")
+    return (f"<b>Paga {pesos(monto_centavos)} con este código QR</b>\nPedido {escape(folio)}\n"
+            f"{quedan} para pagarlo.\n\n"
+            "Escanéalo con la app de tu banco. Si tu banco está en este mismo teléfono, abre este chat en una "
+            "computadora o reenvía la imagen a otra pantalla.\n\n"
+            f"Págalo una sola vez.\n{buscar_codigo(codigo)}")
+
+
+def cobro(estado: str, monto_centavos: int, codigo: str, verificacion: bool = False) -> str:
     if estado == "ENVIADO":
         que = "la verificación de $0.01" if verificacion else f"el cobro de {pesos(monto_centavos)}"
-        return f"Te mandamos {que}. Apruébalo en la app de tu banco; tienes 6 minutos."
+        return f"Te mandamos {que}. Apruébalo en la app de tu banco; tienes 6 minutos.\n{buscar_codigo(codigo)}"
     if estado in ("CREADO", "INCIERTO"):
         return ("Estamos confirmando si el cobro salió. Si te llegó, puedes aprobarlo; "
-                "no te enviaremos otro por ahora.")
+                f"no te enviaremos otro por ahora.\n{buscar_codigo(codigo)}")
     if estado == "FALLIDO":
         return "No se pudo enviar el cobro."
     if estado == "PAGADO":
         return "Ya quedó pagado."
     return "El cobro venció sin pagarse."
+
+
+def resumen(r: dict) -> str:
+    """`r` sale de `pedidos.resumen.resumen_del_dia`."""
+    renglones = ["<b>Tu resumen de hoy</b>",
+                 f"Cobrado hoy: {pesos(r['cobrado_centavos'])} ({_pedidos(r['pedidos_cobrados'])})",
+                 f"Por cobrar, de hoy y de antes: {pesos(r['por_cobrar_centavos'])}"
+                 f" ({_pedidos(r['pedidos_por_cobrar'])})", ""]
+    if r["incidencias"]:
+        renglones.append("Lo que más faltó o llegó dañado en los pedidos con movimiento hoy:")
+        for i in r["incidencias"]:
+            detalle = [f"faltaron {i['faltante']}"] if i["faltante"] else []
+            detalle += [f"{i['danada']} dañadas"] if i["danada"] else []
+            renglones.append(f"• {escape(i['articulo'])}: {', '.join(detalle)}")
+    else:
+        renglones.append("Nada faltó ni llegó dañado en los pedidos con movimiento hoy.")
+    texto = "\n".join(renglones)
+    if r["es_demo"]:
+        return rotulo("proveedor", f"{texto}\n\nSon solo tus pedidos de ejemplo.")
+    return texto
+
+
+def _pedidos(n: int) -> str:
+    return "1 pedido" if n == 1 else f"{n} pedidos"
 
 
 def lista(p: dict) -> str:

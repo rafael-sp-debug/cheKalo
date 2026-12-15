@@ -10,7 +10,9 @@ from telegram import Update
 from telegram.request import BaseRequest
 
 from chekalo import config
+from chekalo import contrato as c
 from chekalo.bot import crear_bot
+from chekalo.codigo import concepto_de_cobro
 from chekalo.db import conectar, preparar, transaccion
 from chekalo.dobles import CobrosFalsos
 from chekalo.pedidos.accesos import crear_invitacion
@@ -24,6 +26,7 @@ class TelegramFalso(BaseRequest):
 
     def __init__(self):
         self.llamadas, self.archivos, self._ids = [], {}, itertools.count(1)
+        self.imagenes = []  # (chat_id, bytes, texto) de cada foto subida, no reenviada por file_id
 
     async def initialize(self):
         pass
@@ -40,6 +43,9 @@ class TelegramFalso(BaseRequest):
             return 200, self.archivos[url.rsplit("/", 1)[1]]
         metodo, p = url.rsplit("/", 1)[1], (request_data.parameters if request_data else {})
         self.llamadas.append((metodo, p))
+        if metodo == "sendPhoto" and request_data.multipart_data:
+            (_, imagen, _), = request_data.multipart_data.values()
+            self.imagenes.append((p["chat_id"], imagen, p["caption"]))
         if metodo == "getMe":
             r = {"id": 1, "is_bot": True, "first_name": "cheKalo", "username": "chekalo_bot"}
         elif metodo == "getFile":
@@ -52,10 +58,36 @@ class TelegramFalso(BaseRequest):
         return 200, json.dumps({"ok": True, "result": r}).encode()
 
 
+class CobrosConQr(CobrosFalsos):
+    """Agrega `cobrar_con_qr` con la firma de la especificación: INCIERTO más su fila en cobros_qr."""
+
+    def __init__(self, ruta_bd, **extra):
+        super().__init__(ruta_bd, **extra)
+        self.codigos_qr = 0  # `envios` queda solo para los push
+        self.falla_qr = False
+
+    async def cobrar_con_qr(self, pedido_id, solicitado_por):
+        previo, envios, resultado = self.ultimo_cobro(pedido_id), self.envios, self.resultado
+        self.resultado = c.EstadoCobro.FALLIDO if self.falla_qr else c.EstadoCobro.INCIERTO
+        try:
+            cobro = await self.cobrar_pedido(pedido_id, solicitado_por)
+        finally:
+            self.envios, self.resultado = envios, resultado
+        if cobro.estado is c.EstadoCobro.INCIERTO and (previo is None or previo.id != cobro.id):
+            con = conectar(self.ruta_bd)
+            try:
+                con.execute("INSERT INTO cobros_qr (cobro_id, qr_id, imagen) VALUES (?,?,?)",
+                            (cobro.id, f"QR-{cobro.id}", b"\x89PNG\r\n\x1a\nqr-%d" % cobro.id))
+            finally:
+                con.close()
+            self.codigos_qr += 1
+        return cobro
+
+
 class Escena:
     def __init__(self, ruta_bd, tg):
         self.ruta_bd, self.tg = ruta_bd, tg
-        self.cobros = CobrosFalsos(ruta_bd)
+        self.cobros = CobrosConQr(ruta_bd)
         self.cfg = config.cargar({"RUTA_BD": ruta_bd, "TELEGRAM_BOT_TOKEN": "1:PRUEBA",
                                   "TELEGRAM_BOT_USUARIO": "chekalo_bot",
                                   "MONTO_MAXIMO_CENTAVOS": "1000000"})
@@ -110,7 +142,7 @@ class Escena:
 
     async def avisos(self):
         from chekalo.bot import avisos
-        await avisos.una_pasada(self.bot.app.bot, self.ruta_bd)
+        await avisos.una_pasada(self.bot.app.bot, self.ruta_bd, self.cfg.url_publica)
 
     # --- Lo que recibió cada quien ---
     def mensajes(self, uid):
@@ -119,6 +151,15 @@ class Escena:
 
     def ultimo(self, uid):
         return self.mensajes(uid)[-1]["text"]
+
+    def imagenes(self, uid):
+        """(bytes, texto) de cada código QR que recibió."""
+        return [(imagen, texto) for chat, imagen, texto in self.tg.imagenes if chat == uid]
+
+    def codigo(self):
+        """El código del último cobro, sacado del concepto que ve la tienda en su banco."""
+        pedido_id, clave = self.sql("SELECT pedido_id, clave FROM cobros ORDER BY id DESC LIMIT 1")[0]
+        return concepto_de_cobro(pedido_id, clave).split()[-1]
 
     def boton(self, uid, prefijo):
         """El callback_data más reciente que empieza con `prefijo` en los mensajes de `uid`."""

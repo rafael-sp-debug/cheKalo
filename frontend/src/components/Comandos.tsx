@@ -6,6 +6,7 @@ const GRUPOS = [
       { comando: "/demo", texto: "Crea un pedido de ejemplo y empieza el recorrido." },
       { comando: "/pedidos", texto: "Como tienda: revisa, acepta o paga tus pedidos. También pide otro cobro si el anterior venció." },
       { comando: "/entregas", texto: "Como repartidor: abre tus entregas pendientes." },
+      { comando: "/resumen", texto: "Como proveedor: ve lo cobrado hoy, lo que falta por cobrar y lo que más faltó. También puedes probarlo después de /demo, con tus pedidos de ejemplo." },
       { comando: "/ayuda", texto: "Explica qué puede hacer el bot." },
     ],
   },
