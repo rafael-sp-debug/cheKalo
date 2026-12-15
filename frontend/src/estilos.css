@@ -107,17 +107,31 @@ main > section { padding-inline: var(--gut); }
 .portada h1 { font-size: clamp(2.5rem, 9vw, 4.5rem); margin-bottom: var(--e-4); }
 .problema { max-width: 38rem; font-size: 1.25rem; color: var(--tenue); }
 .acciones { display: flex; flex-wrap: wrap; gap: var(--e-3); margin-top: var(--e-6); }
-.nota-cab {
-  width: min(100%, 22rem); background: var(--superficie); color: var(--p-tinta); border: 1px solid var(--p-linea);
-  border-radius: var(--r-md); padding: var(--e-6); box-shadow: var(--sombra);
-  --acento: var(--p-acento);
+/* Ticket: el borde dentado es una máscara, por eso la sombra va en la caja de afuera. */
+.ticket-caja { width: min(100%, 21rem); justify-self: center; filter: drop-shadow(0 14px 22px rgb(0 0 0 / .32)); }
+.ticket {
+  --diente: 14px;
+  padding: 2rem 1.5rem; rotate: 1.5deg; background: var(--superficie); color: var(--p-tinta);
+  font-size: .9375rem; line-height: 1.4;
+  mask:
+    conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / var(--diente) 51% repeat-x,
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--diente) 51% repeat-x;
 }
-.nota-cab p { display: flex; justify-content: space-between; gap: var(--e-4); margin: 0 0 var(--e-3); }
-.nota-cab .tachable { position: relative; }
-.tacha { position: absolute; left: -3px; right: -3px; top: 52%; height: 2px; background: var(--alerta); transform-origin: left center; }
-.nota-cab .nota-sello {
-  margin: 0; padding-top: var(--e-3); border-top: 1px solid var(--p-linea);
-  color: var(--acento); font-family: var(--mono); font-weight: 700;
+.ticket p { margin: 0; }
+.ticket-marca { text-align: center; font-size: 1.5rem; font-weight: 700; letter-spacing: -.02em; }
+.ticket-sub { text-align: center; font-size: .8125rem; color: var(--p-tenue); }
+.ticket-corte { margin: var(--e-3) 0; border-top: 2px dashed var(--p-linea); }
+.ticket-fila { display: grid; grid-template-columns: 1fr 4rem 3.5rem; padding: 2px 0; }
+.ticket-fila > :not(:first-child) { justify-self: end; }
+.ticket-enc { font-size: .8125rem; color: var(--p-tenue); }
+.ticket-falta { font-weight: 700; color: var(--p-acento); }
+.ticket-monto { display: flex; justify-content: space-between; align-items: baseline; }
+.ticket .ticket-total { margin-top: var(--e-1); font-size: 1.5rem; font-weight: 700; color: var(--p-acento); }
+.tachable { position: relative; }
+.tacha { position: absolute; left: -3px; right: -3px; top: 50%; height: 2px; background: var(--alerta); transform-origin: left center; }
+.ticket-barras {
+  height: 2.5rem; margin: 0 auto var(--e-2); width: 80%;
+  background: repeating-linear-gradient(90deg, var(--p-tinta) 0 2px, #0000 2px 5px, var(--p-tinta) 5px 6px, #0000 6px 8px, var(--p-tinta) 8px 11px, #0000 11px 13px);
 }
 
 /* Secciones: cada una es una banda a todo el ancho */
@@ -401,7 +415,7 @@ tbody th { font-weight: 600; }
 @media (min-width: 56rem) {
   :root { --margen: var(--e-8); --sep: var(--e-24); }
   .portada { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--e-16); padding-top: var(--e-16); }
-  .nota-cab { justify-self: end; }
+  .ticket-caja { justify-self: end; }
   .recorrido-escritorio { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--e-12); margin-top: var(--e-8); }
   .pasos-caja { margin-top: 0; }
   .paso { min-height: 70vh; display: flex; flex-direction: column; justify-content: center; padding: var(--e-8) 0; }

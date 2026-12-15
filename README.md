@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/img/portada.png" alt="Portada de cheKalo: Se cobra lo que llegó. Nota: 10 refrescos; llegaron 8; se cobra 8." width="100%">
+  <img src="docs/img/portada.png" alt="Portada de cheKalo: Se cobra lo que llegó. Ticket de ejemplo: llegaron 8 de 10 refrescos y 3 de 4 galletas; el cobro baja de $2,730 a $2,250." width="100%">
 </p>
 
 <h1 align="center">cheKalo</h1>
