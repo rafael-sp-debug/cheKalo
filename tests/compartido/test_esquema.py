@@ -149,3 +149,37 @@ def test_un_qr_necesita_su_cobro_y_no_se_repite(ruta_bd, con):
     with pytest.raises(sqlite3.IntegrityError):
         with transaccion(con):
             con.execute(insertar, (b, "qr-1", b"png"))
+
+
+def _pedido_pagado(ruta_bd):
+    return sembrar_pedido(ruta_bd, "PAGADO")
+
+
+def test_una_base_anterior_gana_las_tablas_nuevas_sin_perder_datos(ruta_bd, con):
+    s = _pedido_pagado(ruta_bd)
+    con.execute("DROP TABLE calificaciones")
+    con.execute("DROP TABLE pedidos_faltantes")
+    preparar(ruta_bd)
+    tablas = {f[0] for f in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"pedidos_faltantes", "calificaciones"} <= tablas
+    assert con.execute("SELECT estado FROM pedidos WHERE id=?", (s.pedido_id,)).fetchone()[0] == "PAGADO"
+
+
+@pytest.mark.parametrize("estrellas, comentario", [(0, None), (6, None), (3, ""), (3, "x" * 301)])
+def test_una_calificacion_invalida_no_entra(ruta_bd, con, estrellas, comentario):
+    s = _pedido_pagado(ruta_bd)
+    with pytest.raises(sqlite3.IntegrityError):
+        con.execute("INSERT INTO calificaciones VALUES (?, 'TIENDA', ?, ?, ?, 0)",
+                    (s.pedido_id, estrellas, comentario, s.usuario_id))
+
+
+def test_un_lado_califica_una_vez_y_un_pedido_se_pide_una_vez(ruta_bd, con):
+    s = _pedido_pagado(ruta_bd)
+    con.execute("INSERT INTO calificaciones VALUES (?, 'TIENDA', 4, NULL, ?, 0)", (s.pedido_id, s.usuario_id))
+    with pytest.raises(sqlite3.IntegrityError):
+        con.execute("INSERT INTO calificaciones VALUES (?, 'TIENDA', 5, NULL, ?, 0)", (s.pedido_id, s.usuario_id))
+    con.execute("INSERT INTO calificaciones VALUES (?, 'PROVEEDOR', 5, NULL, ?, 0)", (s.pedido_id, s.usuario_id))
+    otro = _pedido_pagado(ruta_bd)
+    con.execute("INSERT INTO pedidos_faltantes VALUES (?, ?, 0)", (s.pedido_id, otro.pedido_id))
+    with pytest.raises(sqlite3.IntegrityError):
+        con.execute("INSERT INTO pedidos_faltantes VALUES (?, ?, 0)", (s.pedido_id, otro.pedido_id))

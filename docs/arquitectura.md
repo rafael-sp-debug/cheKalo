@@ -292,6 +292,24 @@ BEGIN SELECT RAISE(ABORT, 'pedido ya pagado'); END;
 CREATE TRIGGER IF NOT EXISTS tr_cobro_pagado_final BEFORE UPDATE OF estado ON cobros
 WHEN OLD.estado = 'PAGADO' AND NEW.estado <> 'PAGADO'
 BEGIN SELECT RAISE(ABORT, 'cobro ya pagado'); END;
+
+-- Lo que la tienda volvió a pedir. La llave primaria permite una sola vez por pedido.
+CREATE TABLE IF NOT EXISTS pedidos_faltantes (
+  pedido_id            INTEGER PRIMARY KEY REFERENCES pedidos(id),
+  pedido_nuevo_id      INTEGER NOT NULL UNIQUE REFERENCES pedidos(id),
+  creado_en            INTEGER NOT NULL
+) STRICT;
+
+-- Privadas: no salen en la página. `lado` es quien califica.
+CREATE TABLE IF NOT EXISTS calificaciones (
+  pedido_id            INTEGER NOT NULL REFERENCES pedidos(id),
+  lado                 TEXT NOT NULL CHECK (lado IN ('TIENDA', 'PROVEEDOR')),
+  estrellas            INTEGER NOT NULL CHECK (estrellas BETWEEN 1 AND 5),
+  comentario           TEXT CHECK (comentario IS NULL OR length(comentario) BETWEEN 1 AND 300),
+  usuario_id           INTEGER NOT NULL REFERENCES usuarios(telegram_user_id),
+  creado_en            INTEGER NOT NULL,
+  PRIMARY KEY (pedido_id, lado)
+) STRICT;
 ```
 
 Quién escribe cada tabla:
@@ -303,6 +321,11 @@ Quién escribe cada tabla:
 | `pedidos` | B, menos la transición `ACEPTADO` a `PAGADO`, que es de A |
 | `cobros`, `webhooks_recibidos` | A |
 | `eventos` | Ambos, solo con `eventos.emitir` |
+| `pedidos_faltantes`, `calificaciones` | B, solo desde `pedidos/servicio.py` (pedir lo que faltó y calificarse después del pago) |
+
+Después del pago, la tienda puede pedir de nuevo lo que faltó o llegó dañado (un pedido nuevo en `PENDIENTE`, folio `<original>-F`, una vez por pedido), y tienda y proveedor se califican de 1 a 5 estrellas con un comentario opcional. Las calificaciones son privadas: no salen en la página ni en `eventos`.
+
+**Compromiso (B-07):** los tres avisos de esto (`FALTANTES`, `CALIFICACION`, `COMENTARIO`) se emiten como `PEDIDO_OBJETADO` con `datos = {"aviso": ..., "version": n}`, porque el contrato congelado no tiene tipos propios y un tipo desconocido se aparta como ilegible. `avisos.py` los separa por la clave `aviso`; una versión anterior del bot los descarta sin mensaje porque el pedido no está `OBJETADO`. El comentario nunca viaja en `datos`: el aviso lo lee de `calificaciones`. Tras el hackatón conviene agregar tipos propios al contrato.
 
 Notas: no hay índice único sobre cobros pagados, a propósito. Si el dinero entró dos veces, la base debe poder registrarlo. La foto se guarda como `file_id` de Telegram, sin descargarla. Del webhook no se guarda el cuerpo, porque trae la CLABE de quien pagó.
 

@@ -195,10 +195,72 @@ def resumen(r: dict) -> str:
             renglones.append(f"• {escape(i['articulo'])}: {', '.join(detalle)}")
     else:
         renglones.append("Nada faltó ni llegó dañado en los pedidos con movimiento hoy.")
+    if r.get("calificacion"):  # `.get`: los datos de antes de esta función no traen la clave
+        k = r["calificacion"]
+        n = "1 calificación" if k["total"] == 1 else f"{k['total']} calificaciones"
+        renglones.insert(3, f"Tus entregas: {k['promedio']:.1f} de 5 ({n})")
     texto = "\n".join(renglones)
     if r["es_demo"]:
         return rotulo("proveedor", f"{texto}\n\nSon solo tus pedidos de ejemplo.")
     return texto
+
+
+def estrellas(n: int) -> str:
+    return "★" * n + "☆" * (5 - n)
+
+
+def _piezas(lineas: list[dict]) -> str:
+    return "\n".join(f"• {escape(l['articulo'])}: {l['cantidad']}" for l in lineas)
+
+
+def faltantes_hecho(nuevo: dict) -> str:
+    return ("Listo. Le pedí a tu proveedor lo que faltó o llegó dañado:\n" + _piezas(nuevo["lineas"])
+            + f"\nEs el pedido {escape(nuevo['folio'])}. Se cobra aparte y solo pagas lo que llegue.")
+
+
+def faltantes_repetido(nuevo: dict) -> str:
+    return (f"Ya habías pedido lo que faltó. Es el pedido {escape(nuevo['folio'])}"
+            f" y está {ESTADOS[nuevo['estado']]}.")
+
+
+def faltantes_para_proveedor(nuevo: dict, folio_original: str) -> str:
+    return (f"<b>La tienda pide lo que faltó</b>\n{escape(nuevo['tienda'])} necesita estas piezas del pedido"
+            f" {escape(folio_original)}:\n{_piezas(nuevo['lineas'])}\nEs el pedido {escape(nuevo['folio'])}."
+            " Ábrelo cuando lo entregues; también está en /entregas."
+            " Si no lo van a mandar, el proveedor puede cancelarlo con /cancelar.")
+
+
+def pregunta_calificar(lado: str, folio: str) -> str:
+    cuerpo = ("¿Cómo estuvo la entrega del pedido {}?" if lado == "TIENDA"
+              else "¿Cómo te fue con la tienda en el pedido {}?")
+    return cuerpo.format(escape(folio)) + "\n1 es mal y 5 es excelente."
+
+
+def gracias_calificacion(n: int) -> str:
+    return f"Gracias. Calificaste con {estrellas(n)} ({n} de 5)."
+
+
+YA_CALIFICASTE = "Este pedido ya tiene tu calificación."
+YA_CALIFICO_TU_EQUIPO = "Este pedido ya tiene calificación de tu equipo."
+COMENTARIO_GUARDADO = "Listo. Envié tu comentario."
+
+
+def pedir_comentario(lado: str) -> str:
+    quien = "la tienda" if lado == "PROVEEDOR" else "el proveedor"
+    return ("Escribe tu comentario en un solo mensaje. Puede ser una felicitación o una sugerencia."
+            f" Lo verá {quien}.")
+
+
+def aviso_calificacion(lado: str, tienda: str, folio: str, n: int) -> str:
+    cierre = f"{estrellas(n)} ({n} de 5)."
+    if lado == "TIENDA":
+        return f"{escape(tienda)} calificó la entrega del pedido {escape(folio)}: {cierre}"
+    return f"El proveedor te calificó por el pedido {escape(folio)}: {cierre}"
+
+
+def aviso_comentario(lado: str, tienda: str, folio: str, comentario: str) -> str:
+    quien = f"de {escape(tienda)}" if lado == "TIENDA" else "del proveedor"
+    return f"Comentario {quien} sobre el pedido {escape(folio)}:\n«{escape(comentario)}»"
 
 
 def _danadas(n: int) -> str:

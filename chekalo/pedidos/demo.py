@@ -26,6 +26,19 @@ def _ahora() -> int:
     return int(time.time())
 
 
+def exigir_cupo(con, proveedor_id: int, usuario_id: int, telefono: str, ahora: int) -> None:
+    """LimiteDemo si la persona ya creó 10 pedidos demo en 24 h. Va dentro de la transacción de quien crea."""
+    # Cuenta por persona y por teléfono: pasar el número a otra cuenta no reinicia el límite.
+    recientes = [f[0] for f in con.execute(
+        "SELECT creado_en FROM pedidos WHERE proveedor_id=? AND creado_en>? AND (repartidor_id=?"
+        " OR tienda_id IN (SELECT id FROM tiendas WHERE proveedor_id=? AND telefono=?))"
+        " ORDER BY creado_en DESC LIMIT ?",
+        (proveedor_id, ahora - VENTANA_S, usuario_id, proveedor_id, telefono, MAX_PEDIDOS_DEMO))]
+    if len(recientes) >= MAX_PEDIDOS_DEMO:
+        raise LimiteDemo(f"usuario {usuario_id}: {MAX_PEDIDOS_DEMO} pedidos demo en 24 h",
+                         max(1, recientes[-1] + VENTANA_S - ahora))
+
+
 def crear_pedido_demo(con, usuario_id: int, *, reloj: Callable[[], int] = _ahora) -> int:
     """Crea un pedido PENDIENTE para `usuario_id` y devuelve su id.
 
@@ -40,15 +53,7 @@ def crear_pedido_demo(con, usuario_id: int, *, reloj: Callable[[], int] = _ahora
         proveedor_id = fila[0] if fila else con.execute(
             "INSERT INTO proveedores (nombre, es_demo, usa_cuenta_de_llave, creado_en) VALUES (?,1,1,?)",
             ("cheKalo demo", ahora)).lastrowid
-        # Cuenta por persona y por teléfono: pasar el número a otra cuenta no reinicia el límite.
-        recientes = [f[0] for f in con.execute(
-            "SELECT creado_en FROM pedidos WHERE proveedor_id=? AND creado_en>? AND (repartidor_id=?"
-            " OR tienda_id IN (SELECT id FROM tiendas WHERE proveedor_id=? AND telefono=?))"
-            " ORDER BY creado_en DESC LIMIT ?",
-            (proveedor_id, ahora - VENTANA_S, usuario_id, proveedor_id, u["telefono"], MAX_PEDIDOS_DEMO))]
-        if len(recientes) >= MAX_PEDIDOS_DEMO:
-            raise LimiteDemo(f"usuario {usuario_id}: {MAX_PEDIDOS_DEMO} pedidos demo en 24 h",
-                             max(1, recientes[-1] + VENTANA_S - ahora))
+        exigir_cupo(con, proveedor_id, usuario_id, u["telefono"], ahora)
         tienda = con.execute("SELECT id FROM tiendas WHERE proveedor_id=? AND telefono=?",
                              (proveedor_id, u["telefono"])).fetchone()
         tienda_id = tienda[0] if tienda else con.execute(
