@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/img/portada.png" alt="Portada de cheKalo: Se cobra lo que llegó. Ticket de ejemplo: llegaron 8 de 10 refrescos y 3 de 4 galletas; el cobro baja de $2,730 a $2,250." width="100%">
+  <img src="docs/img/portada.gif" alt="Portada de cheKalo: Se cobra lo que llegó. Ticket de ejemplo: llegaron 8 de 10 refrescos y 3 de 4 galletas; el cobro baja de $2,730 a $2,250." width="100%">
 </p>
 
 <h1 align="center">cheKalo</h1>
@@ -7,6 +7,8 @@
 <p align="center"><b>Se cobra lo que llegó, y si algo faltó, queda la evidencia.</b></p>
 
 <p align="center">
+  <a href="https://chekalo.duckdns.org"><b>Ver la página</b></a> ·
+  <a href="docs/chekalo.mp4"><b>Ver el video</b></a> ·
   <a href="#así-se-cobra-lo-que-llegó">Cómo funciona</a> ·
   <a href="#pruébalo-tú">Pruébalo</a> ·
   <a href="#correr-en-local">Correr en local</a> ·
@@ -17,6 +19,27 @@ Proyecto para [Hackatón México 2026](https://hackatonmexico.com/). Cobra con C
 
 El proveedor surte y la nota no cuadra con lo que llegó: faltan piezas o algo viene dañado, y la cuenta se corrige a
 mano. **cheKalo ajusta el total a la entrega y manda el cobro por ese monto**, con el desglose de cada artículo.
+
+## El video
+
+<p align="center">
+  <a href="docs/chekalo.mp4"><img src="docs/img/video.png" alt="Ver el video de cheKalo: 2 minutos y 20 segundos, con un cobro CoDi real" width="100%"></a>
+</p>
+
+## Cobros reales
+
+Dos cobros de $0.16 hechos con el bot publicado y pagados desde un banco. Los datos de las cuentas están tapados.
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/img/pago-aviso.gif" alt="La tienda acepta, aprueba el cobro CoDi en su banco y el bot avisa que quedó pagado" width="320"></td>
+    <td width="50%" align="center"><img src="docs/img/pago-qr.gif" alt="La tienda pide un código QR, se paga desde el banco y el bot avisa que quedó pagado" width="320"></td>
+  </tr>
+  <tr>
+    <td><b>Con aviso al banco.</b> La tienda acepta, la solicitud llega a la app de su banco y ella la aprueba.</td>
+    <td><b>Con código QR.</b> La tienda lo pide en el mismo chat y se escanea con la app del banco.</td>
+  </tr>
+</table>
 
 ## Así se cobra lo que llegó
 
@@ -60,6 +83,10 @@ Con precios reales el mismo pedido se ve así:
 
 ## Cómo viaja el cobro
 
+<p align="center">
+  <img src="docs/img/dinero.gif" alt="Recorrido del dinero: la tienda aprueba el cobro y el dinero va directo al proveedor" width="100%">
+</p>
+
 <img src="docs/img/conexion.png" alt="La tienda y el proveedor, cada uno con su teléfono; arriba cheKalo y Pey, y una moneda que marca dónde está el dinero" width="100%">
 
 1. **Bot:** el repartidor confirma el total y la tienda acepta. El bot lleva los mensajes; los montos no salen de él.
@@ -80,9 +107,14 @@ Con precios reales el mismo pedido se ve así:
 
 ## Pruébalo tú
 
+Sin Telegram ni banco, [la página](https://chekalo.duckdns.org) trae una simulación con los dos teléfonos:
+
+<p align="center">
+  <img src="docs/img/demo.gif" alt="Simulación de la página: el repartidor marca lo que faltó y la tienda recibe el total ajustado" width="620">
+</p>
+
 La demo corre en Telegram: tú haces de repartidor y de tienda, y el cobro de $0.16 llega a una cuenta de pruebas de Pey y no se devuelve.
-Necesitas Telegram y un banco con CoDi activo en el mismo número. Entra con `/demo` en el bot (el enlace aparece en la
-página cuando el bot de producción está activo). Puedes pagar con el cobro que llega a tu banco o con un código QR, y al
+Necesitas Telegram y un banco con CoDi activo en el mismo número. Entra a [@chekalo_mx_bot](https://t.me/chekalo_mx_bot) y escribe `/demo`. Puedes pagar con el cobro que llega a tu banco o con un código QR, y al
 pagar recibes un enlace al comprobante. Cada persona puede hacer hasta 3 cobros de demo cada 24 horas.
 
 | Comando | Quién | Para qué |
@@ -106,14 +138,15 @@ La tienda ve en `/pedidos` lo que recibió y lo que faltó en 30 días, y el pro
 
 | Parte | Estado |
 |---|---|
-| Cliente de Pey, cobros, aviso de pago y conciliador | Hecho; probado con dobles y con un cobro real por push |
+| Cliente de Pey, cobros, aviso de pago y conciliador | Hecho; probado con dobles y con cobros reales por push y por código QR |
 | Pedidos desde Excel, accesos de tienda y repartidor | Hecho |
-| Bot de Telegram con ajuste, foto y cobro | Hecho; funciona con el bot real hasta el pago |
+| Bot de Telegram con ajuste, foto y cobro | Hecho; probado con el bot real, del pedido al comprobante |
 | Demo para el jurado | Hecha |
 | Página pública y panel interno | Hechos |
 | Despliegue | Hecho: [chekalo.duckdns.org](https://chekalo.duckdns.org) |
 | Primer cobro CoDi pagado desde un banco ($0.14) | Hecho |
-| Cobro real con código QR y pruebas con personas | Pendiente |
+| Cobro real con código QR ($0.16) | Hecho |
+| Pruebas con tiendas y repartidores reales | Pendiente |
 
 ## Lo que sigue
 
