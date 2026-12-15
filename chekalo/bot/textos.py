@@ -32,7 +32,10 @@ SIN_PEDIDOS_TIENDA = "Por ahora no tienes pedidos. Te aviso cuando llegue uno."
 SIN_ENTREGAS = "No tienes entregas pendientes."
 PEDIR_FOTO = "Mándame una foto de lo que llegó dañado o de lo que sí se entregó."
 PEDIR_MOTIVO = "Escribe qué estuvo mal con la entrega."
-USA_LOS_BOTONES = "No entendí el mensaje. Usa los botones para marcar lo que faltó o llegó dañado."
+USA_LOS_BOTONES = ("No entendí el mensaje. Escríbelo así: «faltaron 2 refrescos y 1 galleta rota», "
+                   "o usa los botones para marcar lo que faltó o llegó dañado.")
+ENTENDI = "Esto entendí. Si está bien, toca «Listo». Si no, escríbelo de nuevo o usa los botones."
+NO_CABEN = "Son más piezas de las que trae el pedido. Revisa la cantidad."
 NO_QUEDAN = "Ya no quedan piezas de ese artículo por marcar."
 OBJECION_ENVIADA = "Listo. Le avisé al repartidor."
 DESGLOSE_ENVIADO = "Listo. Le mandé el desglose a la tienda."
@@ -53,8 +56,8 @@ DEMO_PEDIR_CONTACTO = ("Para la demo necesito tu número: el cobro de unos centa
                        "Toca «Compartir mi teléfono». Debe ser el mismo número de tu banco con CoDi.")
 DEMO_INTRO = ("Vas a hacer todo el recorrido tú solo. Primero, como repartidor, marca qué llegó y confirma; "
               "luego, como tienda, acepta y paga unos centavos desde la app de tu banco.\n"
-              "Para ver cómo se cobra solo lo que llegó, toca «Hubo un problema» y marca que faltaron "
-              "2 refrescos y 1 galleta: el cobro baja de $0.19 a $0.16.")
+              "Para ver cómo se cobra solo lo que llegó, escribe «faltaron 2 refrescos y 1 galleta» "
+              "o toca «Hubo un problema» y márcalo con los botones: el cobro baja de $0.19 a $0.16.")
 FOTO_SIN_PEDIDO = "No sé de qué pedido es la foto. Abre uno con /entregas."
 
 # Por `codigo`, no por clase: así el bot no importa nada de cobros.

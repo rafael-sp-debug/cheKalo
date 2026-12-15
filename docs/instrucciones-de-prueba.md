@@ -33,7 +33,7 @@ entre el bot, cheKalo, Pey y tu banco. Al final están los últimos pedidos de l
    se puede escribir a mano, así que nadie puede mandarle cobros a otra persona.
 3. **Como repartidor, revisa el pedido.** El bot muestra un pedido de ejemplo: 10 refrescos, 5 aguas y 4 galletas, a
    un centavo cada pieza. Total: $0.19. Cada mensaje dice si te habla como repartidor o como tienda.
-4. **Marca lo que faltó.** Toca «Hubo un problema». Toca dos veces «Faltó 1» en los refrescos y una vez en las
+4. **Marca lo que faltó.** Escribe «faltaron 2 refrescos y 1 galleta», o toca «Hubo un problema». Toca dos veces «Faltó 1» en los refrescos y una vez en las
    galletas (o «Dañado 1» si prefieres marcarla rota). Cada toque actualiza el desglose. Si te equivocas, toca
    «Reiniciar». Al terminar, toca «Listo».
 5. **Manda la evidencia.** El bot pide una foto de lo dañado o de lo que sí llegó. Manda cualquier foto o toca

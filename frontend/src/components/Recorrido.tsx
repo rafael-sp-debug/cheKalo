@@ -13,7 +13,7 @@ import { Revelar } from "./Revelar";
 
 const PASOS = [
   { corto: "Llega", titulo: "El repartidor llega con el pedido", texto: "El bot muestra lo que el proveedor mandó en la nota y el repartidor elige entre entrega completa o un problema." },
-  { corto: "Faltante", titulo: "Marca lo que faltó con botones", texto: "Un toque por cada pieza que faltó o llegó dañada. El bot arma el desglose por artículo y pide confirmar." },
+  { corto: "Faltante", titulo: "Marca lo que faltó", texto: "Con un toque por pieza, o escribiendo «faltaron 2 refrescos y una galleta rota». El bot arma el desglose por artículo y pide confirmar." },
   { corto: "Evidencia", titulo: "La foto queda como evidencia", texto: "Si hubo un problema, el bot pide una foto. La tienda la verá junto al desglose." },
   { corto: "Ajuste", titulo: "El total baja a lo que llegó", texto: "El código recalcula con las cantidades entregadas. La foto no cambia el monto: el total sale de esta tabla." },
   { corto: "Cobro", titulo: "La tienda acepta y aprueba en su banco", texto: "Al aceptar, le llega un cobro CoDi por el total ajustado. Ella decide si lo aprueba." },

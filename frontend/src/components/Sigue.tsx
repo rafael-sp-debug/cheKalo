@@ -3,7 +3,6 @@ import { Escalonar, Hijo, Revelar } from "./Revelar";
 // Solo lo que todavía NO existe: al terminar algo, se quita de aquí y se cuenta en el recorrido.
 const PENDIENTES = [
   { titulo: "WhatsApp", texto: "El mismo recorrido, en la app que las tiendas ya usan." },
-  { titulo: "Contarlo con tus palabras", texto: "Escribir «faltaron 2 refrescos» y que el bot lo entienda. El total lo seguirá calculando el código y confirmando una persona." },
   { titulo: "Alta de proveedores en línea", texto: "Que cada proveedor se registre y conecte su cuenta sin ayuda del equipo." },
   { titulo: "Reporte de faltantes", texto: "Qué productos faltan o se dañan más, por ruta y por semana." },
 ] as const;
@@ -12,7 +11,7 @@ export function Sigue() {
   return (
     <Revelar as="section" id="lo-que-sigue" className="seccion" aria-labelledby="t-sigue">
       <h2 id="t-sigue">Lo que sigue</h2>
-      <p className="intro">Hoy funciona en Telegram, con botones y cobro por CoDi. Esto es lo que queremos agregar.</p>
+      <p className="intro">Hoy funciona en Telegram, con botones o con palabras, y cobra por CoDi. Esto es lo que queremos agregar.</p>
       <Escalonar as="ul" className="sigue">
         {PENDIENTES.map((p) => (
           <Hijo as="li" key={p.titulo}>

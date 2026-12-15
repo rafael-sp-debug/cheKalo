@@ -81,6 +81,7 @@ chekalo/
     servicio.py          B  máquina de estados del pedido
     demo.py              B  crea el pedido de ejemplo del jurado
   interprete/
+    reglas.py            B  entiende el mensaje con reglas, sin red (lo que se usa hoy)
     base.py              B  esquema, validación y punto de entrada
     ia.py                B  llamada al proveedor de IA elegido
   bot/                   B  manejadores, teclados, textos y avisos
@@ -860,6 +861,8 @@ Validación en código, sin corregir nada: sin claves de más; `linea_id` de ese
 Siempre se muestra "Entendí esto" con el desglose antes de confirmar. El texto es de un tercero: lo peor que puede lograr son cantidades válidas, que revisan el repartidor y la tienda. Máximo 500 caracteres.
 
 **Los botones son el camino principal y se construyen primero:** por artículo, "Faltó 1", "Dañado 1" y "Reiniciar". Con `IA_ACTIVA=0` todo funciona. El proveedor de IA queda como decisión abierta, encerrado en `interprete/ia.py`.
+
+**Lo que se usa hoy:** `interprete/reglas.py`, sin IA ni red. Una palabra desconocida basta para no adivinar y mostrar los botones. `base.py` e `ia.py` no se construyeron.
 
 ---
 
