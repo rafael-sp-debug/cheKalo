@@ -229,7 +229,8 @@ def preguntar(con, tienda_id: int, usuario_id: int, maximo_centavos: int) -> str
             return "SIN_BOT"
         ahora = int(time.time())
         ultima = con.execute("SELECT creado_en, respuesta FROM recordatorios WHERE tienda_id=?"
-                             " ORDER BY id DESC LIMIT 1", (tienda_id,)).fetchone()
+                             " AND (?=0 OR enviado_por=?) ORDER BY id DESC LIMIT 1",
+                             (tienda_id, t["es_demo"], usuario_id)).fetchone()
         # En la demo la persona se pregunta a sí misma: basta con que ya haya contestado la anterior.
         if ultima and ultima["creado_en"] > ahora - ESPERA_S and (not t["es_demo"] or ultima["respuesta"] is None):
             return "ESPERA"

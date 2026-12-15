@@ -659,3 +659,31 @@ async def test_en_la_demo_con_10_pedidos_en_24_horas_el_si_responde_el_limite_y_
     assert e.ultimo(JURADO).startswith("<b>Como repartidor</b>\nYa creaste muchos pedidos de ejemplo hoy.")
     assert e.ultimo(JURADO).count("<b>Como ") == 1
     assert e.sql("SELECT COUNT(*) FROM pedidos") == antes and e.sql("SELECT respuesta FROM recordatorios") == [(None,)]
+
+
+async def _preguntar_en_demo(e, uid):
+    await e.escribir(uid, "/resumen")
+    for boton in ("tiendas", "pide:", "preguntar:"):
+        await e.tocar(uid, e.boton(uid, boton))
+
+
+async def test_demo_si_el_telefono_cambia_de_cuenta_la_pregunta_no_le_llega_a_la_otra(escena):
+    e = escena
+    await _demo_pagada(e)
+    await _preguntar_en_demo(e, JURADO)
+    await _entrar(e, OTRO, TEL_JURADO)  # antes de que salga el aviso
+    await e.avisos()
+    assert not [m for m in e.mensajes(OTRO) if "Quieres lo mismo" in m["text"]]
+
+
+async def test_demo_la_pregunta_sin_contestar_de_otra_cuenta_no_bloquea(escena):
+    e = escena
+    await _demo_pagada(e)
+    await _preguntar_en_demo(e, JURADO)
+    await e.avisos()
+    await _demo_pagada(e, OTRO, TEL_JURADO)
+    await _preguntar_en_demo(e, OTRO)
+    assert "Listo. Le pregunté" in e.ultimo(OTRO)
+    await e.avisos()
+    await e.tocar(OTRO, e.boton(OTRO, "otrosi:"))
+    assert e.pedido()["repartidor_id"] == OTRO
