@@ -106,14 +106,15 @@ La tienda ve en `/pedidos` lo que recibió y lo que faltó en 30 días, y el pro
 
 | Parte | Estado |
 |---|---|
-| Cliente de Pey, cobros, aviso de pago y conciliador | Hecho; probado con dobles y con un cobro real por push |
+| Cliente de Pey, cobros, aviso de pago y conciliador | Hecho; probado con dobles y con cobros reales por push y por código QR |
 | Pedidos desde Excel, accesos de tienda y repartidor | Hecho |
-| Bot de Telegram con ajuste, foto y cobro | Hecho; funciona con el bot real hasta el pago |
+| Bot de Telegram con ajuste, foto y cobro | Hecho; probado con el bot real, del pedido al comprobante |
 | Demo para el jurado | Hecha |
 | Página pública y panel interno | Hechos |
 | Despliegue | Hecho: [chekalo.duckdns.org](https://chekalo.duckdns.org) |
 | Primer cobro CoDi pagado desde un banco ($0.14) | Hecho |
-| Cobro real con código QR y pruebas con personas | Pendiente |
+| Cobro real con código QR ($0.16) | Hecho |
+| Pruebas con tiendas y repartidores reales | Pendiente |
 
 ## Lo que sigue
 
