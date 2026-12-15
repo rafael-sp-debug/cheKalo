@@ -47,7 +47,7 @@ describe("Pruébalo tú", () => {
     simularRed({ "/api/publico/config": { json: { bot_usuario: "chekalo_bot", video_url: "http://inseguro.example/v" } }, ...SIN_PEDIDOS });
     render(<App />);
     expect(await screen.findByRole("link", { name: /Abrir la demo en Telegram/ })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "El video" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Nadie pagó los refrescos/ })).not.toBeInTheDocument();
     expect(error).toHaveBeenCalled();
     error.mockRestore();
   });
@@ -67,7 +67,7 @@ describe("Video", () => {
     simularRed({ "/api/publico/config": { json: { bot_usuario: null, video_url: null } }, ...SIN_PEDIDOS });
     render(<App />);
     await screen.findByText(/se activa pronto/);
-    expect(screen.queryByRole("heading", { name: "El video" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Nadie pagó los refrescos/ })).not.toBeInTheDocument();
     expect(document.querySelector("iframe")).toBeNull();
   });
 
@@ -78,11 +78,12 @@ describe("Video", () => {
     });
     render(<App />);
     const u = userEvent.setup();
-    const boton = await screen.findByRole("button", { name: "Ver el video (se carga desde YouTube)" });
+    const boton = await screen.findByRole("button", { name: /Ver el video.*se carga desde YouTube/ });
     expect(document.querySelector("iframe")).toBeNull();
     await u.click(boton);
     const marco = screen.getByTitle("Video de cheKalo");
-    expect(marco).toHaveAttribute("src", "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
+    expect(marco).toHaveAttribute("src", "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1");
+    expect(marco).toHaveFocus();
   });
 
   it("deja un enlace si no es YouTube", async () => {

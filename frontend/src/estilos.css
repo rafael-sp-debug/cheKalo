@@ -487,7 +487,26 @@ tbody th { font-weight: 600; }
 .pedido-pago, .pedido-fecha { color: var(--tenue); font-size: .9375rem; }
 .pedido-pago.si { color: var(--acento); font-weight: 700; }
 .pedido-fecha { text-align: right; }
-.video-marco { position: relative; aspect-ratio: 16 / 9; background: var(--tinta); max-width: 48rem; border-radius: var(--r-md); overflow: hidden; }
+.video-cuerpo { display: grid; gap: var(--e-8); align-items: center; }
+.video-nota { margin: 0; font-weight: 700; color: var(--acento-hondo); }
+.cartel {
+  position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; overflow: hidden; cursor: pointer;
+  font: inherit; text-align: left; text-decoration: none; color: var(--claro); background: var(--verde);
+  border: 0; border-radius: var(--r-md); box-shadow: var(--sombra);
+}
+.cartel img { position: absolute; right: 4%; top: 9%; width: 45%; height: auto; transition: transform var(--dur-normal) var(--curva); }
+.cartel:hover img { transform: translateY(-3%); }
+.cartel-texto { position: absolute; inset: 0 51% 0 0; padding: 6%; padding-right: 0; display: flex; flex-direction: column; justify-content: space-between; z-index: 1; }
+.cartel-mensaje { padding: var(--e-2) var(--e-3); background: var(--acento-suave); color: var(--p-tinta); border-radius: var(--r-md) var(--r-md) 2px; line-height: 1.35; font-size: clamp(.9375rem, 2.4vw, 1.25rem); }
+.cartel-accion { display: flex; align-items: center; gap: var(--e-3); font-weight: 700; line-height: 1.25; }
+.cartel-accion small { display: block; font-size: .875rem; font-weight: 400; color: var(--claro-tenue); }
+.cartel-accion svg { flex: none; width: clamp(3rem, 8vw, 4.5rem); transition: transform var(--dur-rapida) var(--curva); }
+.cartel-accion circle { fill: var(--ambar-claro); }
+.cartel-accion path { fill: var(--verde); }
+.cartel:hover svg { transform: scale(1.06); }
+@media (min-width: 40rem) { .cartel { aspect-ratio: 16 / 9; } .cartel img { right: 7%; width: 38%; } .cartel-texto { right: 48%; } }
+@media (min-width: 64rem) { .video-cuerpo { grid-template-columns: 3fr 2fr; gap: var(--e-12); } .video-cuerpo > :first-child { order: 1; } }
+.video-marco { position: relative; aspect-ratio: 16 / 9; background: var(--tinta); border-radius: var(--r-md); overflow: hidden; }
 .video-marco iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 
 .comandos { margin-top: var(--e-16); }
