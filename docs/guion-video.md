@@ -44,11 +44,11 @@ abrir la solicitud CoDi y aprobarla.
 
 ### 4. Pagado (1:45–2:05)
 
-**En pantalla:** regresar a Telegram con el aviso de pagado; después, «Últimos pedidos de la demo» en la página,
+**En pantalla:** regresar a Telegram con el aviso de pagado; abrir el enlace «Comprobante» y mostrar el botón «Pedir lo que faltó»; después, «Últimos pedidos de la demo» en la página,
 tocar «Actualizar lista» y mostrar el pedido en «Pagado».
 
 > Pey avisa, y el pedido queda pagado para los dos. El dinero va directo a la cuenta que cobra. cheKalo nunca lo
-> guarda.
+> guarda. La tienda recibe su comprobante y, con un toque, vuelve a pedir lo que faltó.
 
 ### 5. Qué pasa si algo falla (2:05–2:35)
 

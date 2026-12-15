@@ -22,13 +22,13 @@ cheKalo es un bot de Telegram que cobra por lo que de verdad se entregó:
 2. Al entregar, el repartidor marca qué faltó o llegó dañado y manda una foto como evidencia.
 3. El bot recalcula el total y la tienda ve el desglose por artículo y la foto.
 4. Si la tienda acepta, recibe un cobro CoDi y lo aprueba en la app de su banco.
-5. Al confirmarse el pago, el pedido queda pagado y ambos reciben el aviso.
+5. Al confirmarse el pago, ambos reciben el aviso y la tienda, su comprobante. Puede volver a pedir lo que faltó, y ambos se califican en privado.
 
 El dinero va directo de la tienda al proveedor; cheKalo nunca lo guarda y la tienda aprueba cada pago.
 
 ## Cómo usamos la API de Pey
 
-- **Cobro por push (`POST /codi/pn`)** con el monto ajustado, una referencia propia y 6 minutos de vigencia.
+- **Cobro por push (`POST /codi/pn`) o QR**, con el monto ajustado, una referencia propia y 6 minutos de vigencia.
 - **Webhook firmado.** Verificamos la firma y procesamos cada aviso una sola vez, aunque llegue repetido.
 - **Consulta de transacciones (`GET /transaction/{id}`).** Un conciliador revisa cada minuto los cobros pendientes: un aviso perdido no deja un pago sin registrar.
 - **Cuentas receptoras (`bankAccountId`).** Cada proveedor cobra a su cuenta; en la demo, los centavos llegan a la del equipo.
@@ -36,15 +36,18 @@ El dinero va directo de la tienda al proveedor; cheKalo nunca lo guarda y la tie
 ## Cómo evitamos cobrar dos veces
 
 - Un pedido no puede tener dos cobros activos; lo impide la base de datos, no solo el código.
-- Si Pey no responde a tiempo, no se manda otro cobro: el pedido espera a que el conciliador sepa qué pasó.
+- Si Pey no responde a tiempo, no se manda otro cobro hasta saber qué pasó.
 - Una sola función marca el pedido como pagado, venga el pago del webhook o del conciliador.
 - Los montos se manejan en centavos enteros; el total lo calcula el código, no una IA.
 
-Lo cubren 457 pruebas automáticas, con cobros simultáneos, respuestas de Pey cortadas y avisos repetidos.
+Lo cubren más de 800 pruebas automáticas, con cobros simultáneos, respuestas de Pey cortadas y avisos repetidos.
 
 ## Pruébalo
 
-La página pública explica el recorrido y enlaza al bot. En la demo, la persona hace de repartidor y de tienda en un pedido de 19 centavos, y el cobro solo llega a su propio número, tomado del contacto que comparte en Telegram. [comprobar: enlace de la página y del bot]
+La página pública explica el recorrido y enlaza al bot. En la demo, la persona hace de repartidor y de tienda en un pedido de 19 centavos, y el cobro solo llega a su propio número, tomado del contacto que comparte en Telegram.
+
+- Página: https://chekalo.duckdns.org
+- Bot: https://t.me/chekalo_mx_bot
 
 Hace falta Telegram y un banco con CoDi activo en el mismo número.
 
