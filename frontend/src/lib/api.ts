@@ -13,6 +13,25 @@ export interface PedidoDemo {
   creadoEn: number;
 }
 
+export interface LineaComprobante {
+  articulo: string;
+  pedido: number;
+  llego: number;
+  faltante: number;
+  danada: number;
+}
+
+export interface ComprobanteDatos {
+  proveedor: string;
+  folio: string;
+  esDemo: boolean;
+  lineas: LineaComprobante[];
+  pedidoCentavos: number;
+  pagadoCentavos: number;
+  pagadoEn: number;
+  claveRastreo: string | null;
+}
+
 const USUARIO_BOT = /^[A-Za-z][A-Za-z0-9_]{2,31}$/;
 
 function objeto(valor: unknown, donde: string): Record<string, unknown> {
@@ -81,6 +100,38 @@ export function leerPedidos(json: unknown): PedidoDemo[] {
       creadoEn: entero(o, "creado_en"),
     };
   });
+}
+
+function texto(o: Record<string, unknown>, campo: string): string {
+  const v = o[campo];
+  if (typeof v !== "string" || v.trim() === "") throw new Error(`El campo ${campo} no es texto`);
+  return v;
+}
+
+// El folio y los importes por línea también llegan, pero la página no los usa.
+export function leerComprobante(json: unknown): ComprobanteDatos {
+  const o = objeto(json, "el comprobante");
+  if (typeof o.es_demo !== "boolean") throw new Error("El campo es_demo no es booleano");
+  if (!Array.isArray(o.lineas)) throw new Error("Las líneas del comprobante no son una lista");
+  return {
+    proveedor: texto(o, "proveedor"),
+    folio: texto(o, "folio"),
+    esDemo: o.es_demo,
+    lineas: o.lineas.map((item) => {
+      const l = objeto(item, "una línea");
+      return {
+        articulo: texto(l, "articulo"),
+        pedido: entero(l, "pedido"),
+        llego: entero(l, "llego"),
+        faltante: entero(l, "faltante"),
+        danada: entero(l, "danada"),
+      };
+    }),
+    pedidoCentavos: entero(o, "pedido_centavos"),
+    pagadoCentavos: entero(o, "pagado_centavos"),
+    pagadoEn: entero(o, "pagado_en"),
+    claveRastreo: textoOpcional(o, "clave_rastreo"),
+  };
 }
 
 export async function pedirJson<T>(url: string, leer: (json: unknown) => T, signal: AbortSignal): Promise<T> {
