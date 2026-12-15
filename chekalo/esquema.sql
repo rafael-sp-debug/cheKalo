@@ -192,3 +192,21 @@ CREATE TABLE IF NOT EXISTS cobros_rastreo (
   cobro_id             INTEGER PRIMARY KEY REFERENCES cobros(id),
   clave_rastreo        TEXT NOT NULL CHECK (length(clave_rastreo) > 0)
 ) STRICT;
+
+-- Lo que la tienda volvió a pedir. La llave primaria permite una sola vez por pedido.
+CREATE TABLE IF NOT EXISTS pedidos_faltantes (
+  pedido_id            INTEGER PRIMARY KEY REFERENCES pedidos(id),
+  pedido_nuevo_id      INTEGER NOT NULL UNIQUE REFERENCES pedidos(id),
+  creado_en            INTEGER NOT NULL
+) STRICT;
+
+-- Privadas: no salen en la página. `lado` es quien califica.
+CREATE TABLE IF NOT EXISTS calificaciones (
+  pedido_id            INTEGER NOT NULL REFERENCES pedidos(id),
+  lado                 TEXT NOT NULL CHECK (lado IN ('TIENDA', 'PROVEEDOR')),
+  estrellas            INTEGER NOT NULL CHECK (estrellas BETWEEN 1 AND 5),
+  comentario           TEXT CHECK (comentario IS NULL OR length(comentario) BETWEEN 1 AND 300),
+  usuario_id           INTEGER NOT NULL REFERENCES usuarios(telegram_user_id),
+  creado_en            INTEGER NOT NULL,
+  PRIMARY KEY (pedido_id, lado)
+) STRICT;

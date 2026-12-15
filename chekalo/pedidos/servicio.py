@@ -7,12 +7,14 @@ from dataclasses import dataclass
 from chekalo import eventos
 from chekalo.contrato import ErrorCheKalo, EstadoPedido, MontoNoPermitido, SinPermiso, TipoEvento
 from chekalo.db import transaccion
+from chekalo.pedidos import demo
 from chekalo.pedidos.accesos import es_tienda, guardar_consentimiento
 from chekalo.pedidos.calculo import total_centavos
 from chekalo.pedidos.excel import PedidoExcel
 
 CANCELABLES = {"PENDIENTE", "EN_AJUSTE", "POR_ACEPTAR", "OBJETADO"}
 MAX_MOTIVO = 500
+MAX_COMENTARIO = 300
 
 
 class TransicionInvalida(ErrorCheKalo):
@@ -160,6 +162,81 @@ def cancelar(con, pedido_id: int, usuario_id: int) -> None:
         _cambiar(con, p, "CANCELADO")
 
 
+def pedir_faltantes(con, pedido_id: int, usuario_id: int) -> tuple[int, bool]:
+    """La tienda vuelve a pedir lo que faltó o llegó dañado. Devuelve (pedido nuevo, si se creó ahora)."""
+    with transaccion(con):
+        p = _pedido(con, pedido_id)
+        _exigir_tienda(con, p, usuario_id)
+        _exigir(p, {"PAGADO"})
+        previo = con.execute("SELECT pedido_nuevo_id FROM pedidos_faltantes WHERE pedido_id=?",
+                             (pedido_id,)).fetchone()
+        if previo:
+            return previo[0], False
+        piezas = con.execute(
+            "SELECT articulo, faltante + danada, precio_centavos FROM pedido_lineas"
+            " WHERE pedido_id=? AND faltante + danada > 0 ORDER BY id", (pedido_id,)).fetchall()
+        if not piezas:
+            raise TransicionInvalida(f"pedido {pedido_id}: no faltó nada")
+        ahora = int(time.time())
+        if con.execute("SELECT es_demo FROM proveedores WHERE id=?", (p["proveedor_id"],)).fetchone()[0]:
+            telefono = con.execute("SELECT telefono FROM tiendas WHERE id=?", (p["tienda_id"],)).fetchone()[0]
+            demo.exigir_cupo(con, p["proveedor_id"], p["repartidor_id"], telefono, ahora)
+        folio, n = f"{p['folio']}-F", 1
+        while con.execute("SELECT 1 FROM pedidos WHERE proveedor_id=? AND folio=? AND estado<>'CANCELADO'",
+                          (p["proveedor_id"], folio)).fetchone():
+            n += 1
+            folio = f"{p['folio']}-F{n}"
+        nuevo = con.execute(
+            "INSERT INTO pedidos (proveedor_id, tienda_id, folio, repartidor_id, creado_en, actualizado_en)"
+            " VALUES (?,?,?,?,?,?)",
+            (p["proveedor_id"], p["tienda_id"], folio, p["repartidor_id"], ahora, ahora)).lastrowid
+        con.executemany("INSERT INTO pedido_lineas (pedido_id, articulo, cantidad, precio_centavos) VALUES (?,?,?,?)",
+                        [(nuevo, articulo, cantidad, precio) for articulo, cantidad, precio in piezas])
+        con.execute("INSERT INTO pedidos_faltantes (pedido_id, pedido_nuevo_id, creado_en) VALUES (?,?,?)",
+                    (pedido_id, nuevo, ahora))
+        _avisar(con, "FALTANTES", nuevo, p["tienda_id"])
+        return nuevo, True
+
+
+def calificar(con, pedido_id: int, usuario_id: int, lado: str, estrellas: int) -> bool:
+    """False si ese lado ya calificó el pedido: no cambia nada ni avisa."""
+    with transaccion(con):
+        p = _pedido(con, pedido_id)
+        _exigir_lado(con, p, usuario_id, lado)
+        _exigir(p, {"PAGADO"})
+        if type(estrellas) is not int or not 1 <= estrellas <= 5:  # el dato del botón viene de fuera
+            raise CapturaInvalida("las estrellas van de 1 a 5")
+        if con.execute("SELECT 1 FROM calificaciones WHERE pedido_id=? AND lado=?", (pedido_id, lado)).fetchone():
+            return False
+        con.execute("INSERT INTO calificaciones (pedido_id, lado, estrellas, usuario_id, creado_en)"
+                    " VALUES (?,?,?,?,?)", (pedido_id, lado, estrellas, usuario_id, int(time.time())))
+        _avisar(con, "CALIFICACION", pedido_id, p["tienda_id"], lado)
+        return True
+
+
+def comentar(con, pedido_id: int, usuario_id: int, lado: str, comentario: str) -> None:
+    """Una sola vez y solo de quien puso las estrellas."""
+    comentario = " ".join(comentario.split())
+    if not comentario or len(comentario) > MAX_COMENTARIO:
+        raise CapturaInvalida(f"el comentario debe tener de 1 a {MAX_COMENTARIO} caracteres")
+    with transaccion(con):
+        p = _pedido(con, pedido_id)
+        _exigir_lado(con, p, usuario_id, lado)
+        if con.execute("UPDATE calificaciones SET comentario=? WHERE pedido_id=? AND lado=? AND usuario_id=?"
+                       " AND comentario IS NULL", (comentario, pedido_id, lado, usuario_id)).rowcount != 1:
+            raise TransicionInvalida(f"pedido {pedido_id}: no hay calificación tuya sin comentario")
+        _avisar(con, "COMENTARIO", pedido_id, p["tienda_id"], lado)
+
+
+def _avisar(con, aviso: str, pedido_id: int, tienda_id: int, lado: str | None = None) -> None:
+    # Reusa PEDIDO_OBJETADO porque el contrato no tiene tipos para esto; `aviso` los separa en avisos.py.
+    # El comentario nunca va en `datos`: el aviso lo lee de calificaciones.
+    datos = {"aviso": aviso, "version": 1}
+    if lado:
+        datos["lado"] = lado
+    eventos.emitir(con, TipoEvento.PEDIDO_OBJETADO, pedido_id=pedido_id, tienda_id=tienda_id, datos=datos)
+
+
 def exigir_acceso(con, pedido_id: int, usuario_id: int, estados: set[str] | None = None,
                   version: int | None = None):
     """Para mostrar un pedido o validar un botón: quien lo reparte o la tienda. Devuelve la fila."""
@@ -171,6 +248,13 @@ def exigir_acceso(con, pedido_id: int, usuario_id: int, estados: set[str] | None
     if estados is not None:
         _exigir(p, estados, version)
     return p
+
+
+def exigir_lado(con, pedido_id: int, usuario_id: int, lado: str, estados: set[str]) -> None:
+    """Para mostrar una calificación: solo quien es de ese lado, y con el pedido en `estados`."""
+    p = _pedido(con, pedido_id)
+    _exigir_lado(con, p, usuario_id, lado)
+    _exigir(p, estados)
 
 
 def _pedido(con, pedido_id: int):
@@ -200,6 +284,15 @@ def _exigir_repartidor(con, p, usuario_id: int) -> None:
 def _exigir_tienda(con, p, usuario_id: int) -> None:
     if not es_tienda(con, p["tienda_id"], usuario_id):
         raise SinPermiso(f"usuario {usuario_id} no es la tienda del pedido {p['id']}")
+
+
+def _exigir_lado(con, p, usuario_id: int, lado: str) -> None:
+    if lado == "TIENDA":
+        _exigir_tienda(con, p, usuario_id)
+    elif lado == "PROVEEDOR":
+        _exigir_repartidor(con, p, usuario_id)
+    else:
+        raise CapturaInvalida(f"lado desconocido: {lado}")
 
 
 def _exigir(p, estados: set[str], version: int | None = None) -> None:
