@@ -63,7 +63,7 @@ tocar «Actualizar lista» y mostrar el pedido en «Pagado».
 **En pantalla:** demo del teléfono en «Pruébalo tú»; terminar en la portada con la dirección `chekalo.duckdns.org`.
 
 > cheKalo es para quienes surten tiendas de barrio, y para las tiendas que quieren pagar solo lo que recibieron.
-> Pruébalo en chekalo punto duckdns punto org.
+> Hoy funciona en Telegram; el siguiente paso es WhatsApp. Pruébalo en chekalo punto duckdns punto org.
 
 ## Qué no decir
 

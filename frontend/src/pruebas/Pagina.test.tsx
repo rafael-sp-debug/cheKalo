@@ -193,3 +193,13 @@ describe("Teclado", () => {
     expect(document.getElementById("contenido")).not.toBeNull();
   });
 });
+
+describe("Lo que sigue", () => {
+  it("separa lo que falta de lo que ya funciona", () => {
+    simularRed({ "/api/publico/config": { json: { bot_usuario: null, video_url: null } }, ...SIN_PEDIDOS });
+    render(<App />);
+    const seccion = screen.getByRole("region", { name: "Lo que sigue" });
+    expect(within(seccion).getByText(/Hoy funciona en Telegram, con botones/)).toBeInTheDocument();
+    expect(within(seccion).getAllByRole("listitem")).toHaveLength(4);
+  });
+});

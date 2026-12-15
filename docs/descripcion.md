@@ -52,6 +52,8 @@ Hace falta Telegram y un banco con CoDi activo en el mismo número.
 
 Proveedores pequeños y medianos que surten a tiendas de barrio, y tiendas que quieren pagar solo lo que recibieron, sin efectivo y con comprobante. [comprobar: qué dijeron las personas que lo probaron, citado con su permiso]
 
+Lo que sigue: llevar el mismo recorrido a WhatsApp y que el bot entienda los faltantes escritos con palabras.
+
 ## Equipo
 
 Rafael Soto Padilla y Jaaziel.

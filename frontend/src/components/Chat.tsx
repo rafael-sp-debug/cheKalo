@@ -23,10 +23,10 @@ function mensajes(e: Ejemplo): Mensaje[] {
       total: `Total: ${dinero(totalPedido(e))}`,
       botones: ["Entrega completa", "Hubo un problema"],
     },
-    { de: "repartidor", etapa: 2, lineas: ["faltaron 2 refrescos y 1 galleta llegó rota"] },
+    { de: "repartidor", etapa: 2, lineas: ["Hubo un problema"], botones: ["Faltó 1 refresco ×2", "Dañado 1 galleta"] },
     {
       de: "bot", etapa: 2,
-      lineas: ["Entendí:", ...cambios.map((l) => `${l.nombre} ${l.pedido} → ${l.entregado}`)],
+      lineas: ["Así queda:", ...cambios.map((l) => `${l.nombre} ${l.pedido} → ${l.entregado}`)],
       total: `A cobrar: ${dinero(totalEntregado(e))}`,
       botones: [`Confirmar ${dinero(totalEntregado(e))}`],
     },
@@ -89,7 +89,7 @@ export function Chat({ etapa, ejemplo }: { etapa: 1 | 2; ejemplo: Ejemplo }) {
       </Telefono>
       {etapa === 2 && (
         <p className="nota-chat">
-          La IA solo interpreta el mensaje. El total lo calcula el código y lo confirma una persona.
+          El total lo calcula el código y lo confirma una persona.
         </p>
       )}
     </figure>
