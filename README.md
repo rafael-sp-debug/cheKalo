@@ -82,7 +82,8 @@ Con precios reales el mismo pedido se ve así:
 
 La demo corre en Telegram: tú haces de repartidor y de tienda, y el cobro de $0.16 llega a la cuenta del equipo.
 Necesitas Telegram y un banco con CoDi activo en el mismo número. Entra con `/demo` en el bot (el enlace aparece en la
-página cuando el bot de producción está activo). Cada persona puede hacer hasta 3 cobros de demo cada 24 horas.
+página cuando el bot de producción está activo). Puedes pagar con el cobro que llega a tu banco o con un código QR, y al
+pagar recibes un enlace al comprobante. Cada persona puede hacer hasta 3 cobros de demo cada 24 horas.
 
 | Comando | Quién | Para qué |
 |---|---|---|
@@ -91,6 +92,7 @@ página cuando el bot de producción está activo). Cada persona puede hacer has
 | `/entregas` | Repartidor | Abrir las entregas pendientes |
 | `/invitar` | Proveedor | Crear un enlace para un repartidor |
 | `/cancelar` | Proveedor | Cancelar un pedido que todavía no se acepta |
+| `/resumen` | Proveedor; también tras `/demo` | Ver lo cobrado hoy, lo que falta por cobrar y lo que más faltó |
 | `/ayuda` | Cualquiera | Ver qué puede hacer el bot |
 
 <img src="docs/img/pedidos.png" alt="Últimos pedidos de la demo, sin nombres ni teléfonos" width="100%">

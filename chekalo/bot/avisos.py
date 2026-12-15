@@ -20,22 +20,22 @@ CADA_SEGUNDOS = 2
 T = c.TipoEvento
 
 
-async def correr(bot, ruta_bd: str) -> None:
+async def correr(bot, ruta_bd: str, url_publica: str = "") -> None:
     """Bucle infinito; se detiene cancelando la tarea."""
     while True:
         try:
-            await una_pasada(bot, ruta_bd)
+            await una_pasada(bot, ruta_bd, url_publica)
         except Exception:
             log.exception("la pasada de avisos falló")
         await asyncio.sleep(CADA_SEGUNDOS)
 
 
-async def una_pasada(bot, ruta_bd: str) -> None:
+async def una_pasada(bot, ruta_bd: str, url_publica: str = "") -> None:
     con = conectar(ruta_bd)
     try:
         for ev in eventos.pendientes(con):
             try:
-                mensajes = _mensajes(con, ev)
+                mensajes = _mensajes(con, ev, url_publica)
                 if not mensajes:
                     log.info("aviso %s (%s) sin destinatario en el bot", ev.id, ev.tipo.value)
                 for chat_id, texto, teclado, archivos in mensajes:
@@ -58,7 +58,7 @@ async def _mandar(bot, chat_id: int, texto: str, teclado, archivos: list[str]) -
         log.warning("el chat %s no recibió un aviso (%s)", chat_id, type(e).__name__)
 
 
-def _mensajes(con, ev: c.Evento) -> list[tuple]:
+def _mensajes(con, ev: c.Evento, url_publica: str) -> list[tuple]:
     """(chat_id, texto, teclado, fotos) por destinatario. Vacío si el aviso ya no aplica."""
     if ev.tipo is T.REVISION_MANUAL:
         return []  # la atiende una persona desde el panel
@@ -92,7 +92,13 @@ def _mensajes(con, ev: c.Evento) -> list[tuple]:
     if ev.tipo is T.COBRO_PAGADO:
         texto = f"Listo: el pedido {folio} quedó pagado ({pesos(p['total'])})."
         if ev.datos.get("no_aprobar_otro"):
-            texto += "\nSi te llega otro cobro de este pedido, no lo apruebes."
+            texto += "\nSi te llega otro cobro o tienes otro código QR de este pedido, no lo pagues."
+        cobro = con.execute("SELECT k.clave, q.cobro_id IS NOT NULL AS por_qr FROM cobros k"
+                            " LEFT JOIN cobros_qr q ON q.cobro_id = k.id WHERE k.id=?", (ev.cobro_id,)).fetchone()
+        if cobro["por_qr"]:
+            texto += "\nNo vuelvas a pagar ese código."
+        if url_publica:
+            texto += f"\nComprobante: {escape(url_publica.rstrip('/'))}/comprobante/{cobro['clave']}"
         return [(ch, _rotular(p, "tienda", texto), None, []) for ch in todos]
     if ev.tipo is T.PAGO_DUPLICADO:
         monto = ev.datos.get("monto_centavos")

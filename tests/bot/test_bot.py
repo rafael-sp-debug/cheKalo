@@ -120,7 +120,7 @@ async def test_doble_toque_en_aceptar_manda_un_solo_cobro(mundo):
     assert e.cobros.envios == 1
     assert len(_cobros(e)) == 1
     # El segundo toque muestra el mismo cobro, no un error.
-    assert [m["text"] for m in e.mensajes(TIENDA)[-2:]] == [textos.cobro("ENVIADO", 9100)] * 2
+    assert [m["text"] for m in e.mensajes(TIENDA)[-2:]] == [textos.cobro("ENVIADO", 9100, e.codigo())] * 2
 
 
 async def test_incierto_pide_esperar_sin_boton_de_reintento(mundo):
@@ -131,6 +131,7 @@ async def test_incierto_pide_esperar_sin_boton_de_reintento(mundo):
     await e.tocar(TIENDA, e.boton(TIENDA, "aceptar:"))
     ultimo = e.mensajes(TIENDA)[-1]
     assert "Estamos confirmando" in ultimo["text"] and "reply_markup" not in ultimo
+    assert f"busca el código {e.codigo()}." in ultimo["text"]
 
 
 async def test_boton_viejo_avisa_que_cambio_y_muestra_lo_actual(mundo):
@@ -197,6 +198,7 @@ async def test_tienda_acepta_cobros_y_verifica_su_numero(mundo):
     assert textos.CONSENTIMIENTO_GUARDADO in e.ultimo(TIENDA)
     await e.tocar(TIENDA, e.boton(TIENDA, "verificar:"))
     assert "la verificación de $0.01" in e.ultimo(TIENDA)
+    assert f"busca el código {e.codigo()}." in e.ultimo(TIENDA)
 
     e.cobros.simular_pago(e.sql("SELECT id FROM cobros WHERE tipo='VERIFICACION'")[0][0])
     await e.avisos()

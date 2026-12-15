@@ -126,8 +126,8 @@ async def test_dos_personas_no_ven_ni_abren_el_pedido_de_la_otra(escena):
         assert e.sql("SELECT estado FROM pedidos WHERE id=?", pid) == [(estado,)]
         envios = e.cobros.envios
         for boton in (f"abrir:{pid}", f"completa:{pid}:{version}", f"problema:{pid}:{version}",
-                      f"aceptar:{pid}:{version}", f"objetar:{pid}:{version}", f"cancelar:{pid}",
-                      *([f"cobrar:{pid}"] if estado == "ACEPTADO" else [])):  # antes, el cobro falla por estado
+                      f"aceptar:{pid}:{version}", f"aceptarqr:{pid}:{version}", f"objetar:{pid}:{version}", f"cancelar:{pid}",
+                      f"cobrar:{pid}", f"qr:{pid}"):
             await e.tocar(OTRO, boton)
             assert e.ultimo(OTRO) == textos.ERRORES["SIN_PERMISO"], (estado, boton)
         assert e.sql("SELECT estado, version FROM pedidos WHERE id=?", pid) == [(estado, version)]
@@ -268,7 +268,7 @@ async def test_limite_de_pedidos_demo_tambien_cuenta_por_telefono(escena):
 async def test_paso_demo_viejo_se_limpia(escena):
     e = escena
     paso = "SELECT contexto_paso FROM usuarios WHERE telegram_user_id=?"
-    for comando in ("/start", "/pedidos", "/entregas", "/ayuda"):
+    for comando in ("/start", "/pedidos", "/entregas", "/ayuda", "/resumen"):
         await e.escribir(JURADO, "/demo")
         assert e.sql(paso, JURADO) == [("DEMO",)]
         await e.escribir(JURADO, comando)

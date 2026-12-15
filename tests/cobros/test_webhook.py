@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from standardwebhooks import Webhook
 
 from chekalo.cobros import webhook as modulo
+from chekalo.cobros.conciliador import una_pasada
 from chekalo.cobros.pey import PeyIncierto, Transaccion
 from chekalo.cobros.webhook import MAX_CUERPO_BYTES, crear_router
 from chekalo.config import Config
@@ -36,10 +37,13 @@ def con(ruta_bd):
 
 
 class PeyFalso:
-    """Solo lee: el webhook consulta la transacción y nada más."""
+    """Solo lee: el webhook consulta la transacción y nada más. `qr` es para el conciliador."""
 
-    def __init__(self, tx="auto", falla=None):
-        self.tx, self.falla, self.llamadas = tx, falla, []
+    def __init__(self, tx="auto", falla=None, qr=()):
+        self.tx, self.falla, self.qr, self.llamadas = tx, falla, qr, []
+
+    async def transacciones_de_qr(self, qr_id):
+        return list(self.qr)
 
     async def consultar(self, transaction_id):
         self.llamadas.append(transaction_id)
@@ -331,8 +335,8 @@ async def test_otro_tipo_y_cobro_desconocido_responden_200_y_se_registran(ruta_b
     s, cobro_id = cobro_enviado(ruta_bd, con)
     pey = PeyFalso()
     async with cliente(ruta_bd, pey) as c:
-        qr = cuerpo_pago(f"clave-{s.pedido_id}", tipo="codi.qr.payment_received")
-        r1 = await c.post("/webhooks/pey", content=qr, headers=firmar(qr, "m-qr"))
+        enlace = cuerpo_pago(f"clave-{s.pedido_id}", tipo="payment_link.status_update")
+        r1 = await c.post("/webhooks/pey", content=enlace, headers=firmar(enlace, "m-enlace"))
         raro = cuerpo_pago("no-existe", tx="TX-X")
         r2 = await c.post("/webhooks/pey", content=raro, headers=firmar(raro, "m-raro"))
     assert (r1.status_code, r1.json()["resultado"]) == (200, "IGNORADO")
@@ -415,3 +419,51 @@ async def test_transaccion_con_la_clave_de_otro_cobro_en_pey_va_a_revision(ruta_
         r = await c.post("/webhooks/pey", content=cuerpo, headers=firmar(cuerpo))
     assert r.json()["resultado"] == "REVISION"
     assert con.execute("SELECT estado FROM cobros WHERE id=?", (cobro_id,)).fetchone()[0] == "CREADO"
+
+
+def cobro_qr(ruta_bd, con):
+    s, cobro_id = cobro_enviado(ruta_bd, con, estado="INCIERTO", tx=None)
+    con.execute("INSERT INTO cobros_qr (cobro_id, qr_id, imagen) VALUES (?,'QR-1',?)", (cobro_id, b"png"))
+    return s, cobro_id
+
+
+async def avisar_qr(ruta_bd, pey, clave, tx, msg_id):
+    cuerpo = cuerpo_pago(clave, tx=tx, tipo="codi.qr.payment_received", codiQrId="QR-1")
+    async with cliente(ruta_bd, pey) as c:
+        r = await c.post("/webhooks/pey", content=cuerpo, headers=firmar(cuerpo, msg_id))
+    return r.status_code, r.json()["resultado"]
+
+
+def avisos(con):
+    return [(e.tipo.value, e.datos) for e in pendientes(con, reloj=lambda: AHORA)]
+
+
+async def test_qr_pagado_lo_cierra_el_webhook_solo_y_guarda_el_rastreo(ruta_bd, con):
+    s, cobro_id = cobro_qr(ruta_bd, con)
+    pey = PeyFalso(tx=pagada("TX-1", clave=f"clave-{s.pedido_id}", clave_rastreo="0192191042"))
+    assert await avisar_qr(ruta_bd, pey, f"clave-{s.pedido_id}", "TX-1", "m1") == (200, "APLICADO")
+    f = con.execute("SELECT estado, pey_transaction_id FROM cobros WHERE id=?", (cobro_id,)).fetchone()
+    assert tuple(f) == ("PAGADO", "TX-1")
+    assert con.execute("SELECT estado FROM pedidos").fetchone()[0] == "PAGADO"
+    assert [tuple(r) for r in con.execute("SELECT * FROM cobros_rastreo")] == [(cobro_id, "0192191042")]
+
+
+@pytest.mark.parametrize("clave", [None, "clave-que-no-existe"])
+async def test_qr_sin_clave_util_en_la_metadata_se_encuentra_por_codi_qr_id(ruta_bd, con, clave):
+    s, cobro_id = cobro_qr(ruta_bd, con)
+    assert await avisar_qr(ruta_bd, PeyFalso(), clave, "TX-1", "m1") == (200, "APLICADO")
+    assert con.execute("SELECT estado FROM cobros WHERE id=?", (cobro_id,)).fetchone()[0] == "PAGADO"
+
+
+async def test_qr_pagado_dos_veces_por_webhook_y_conciliador_avisa_un_solo_duplicado(ruta_bd, con):
+    s, cobro_id = cobro_qr(ruta_bd, con)
+    clave = f"clave-{s.pedido_id}"
+    pey = PeyFalso(qr=[pagada("TX-2"), pagada("TX-1")])
+    assert await avisar_qr(ruta_bd, pey, clave, "TX-1", "m1") == (200, "APLICADO")
+    assert await avisar_qr(ruta_bd, pey, clave, "TX-2", "m2") == (200, "APLICADO")
+    assert await avisar_qr(ruta_bd, pey, clave, "TX-2", "m3") == (200, "REPETIDO")
+    for _ in range(2):
+        await una_pasada(ruta_bd, pey, lambda: AHORA + 10)
+    esperado = [("COBRO_PAGADO", {"tardio": False, "no_aprobar_otro": False}),
+                ("PAGO_DUPLICADO", {"monto_centavos": 19, "transaccion": "TX-2"})]
+    assert avisos(con) == esperado

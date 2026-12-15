@@ -45,6 +45,7 @@ def confirmar(p: dict) -> InlineKeyboardMarkup:
 def tienda(p: dict) -> InlineKeyboardMarkup:
     i, v = p["id"], p["version"]
     return _teclado([Boton(f"Aceptar y pagar {pesos(p['total'])}", callback_data=f"aceptar:{i}:{v}")],
+                    [Boton("Aceptar y pagar con código QR", callback_data=f"aceptarqr:{i}:{v}")],
                     [Boton("Objetar", callback_data=f"objetar:{i}:{v}")])
 
 
@@ -53,7 +54,8 @@ def reabrir(p: dict) -> InlineKeyboardMarkup:
 
 
 def cobrar(pedido_id: int, texto: str = "Enviar cobro") -> InlineKeyboardMarkup:
-    return _teclado([Boton(texto, callback_data=f"cobrar:{pedido_id}")])
+    return _teclado([Boton(texto, callback_data=f"cobrar:{pedido_id}")],
+                    [Boton("Pagar con código QR", callback_data=f"qr:{pedido_id}")])
 
 
 def consentir(tienda_id: int, proveedor: str) -> InlineKeyboardMarkup:

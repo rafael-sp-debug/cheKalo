@@ -42,7 +42,8 @@ class BotCheKalo:
         await self.poner_menu()
         await self.app.start()
         await self.app.updater.start_polling()
-        self._avisos = asyncio.create_task(avisos.correr(self.app.bot, self.app.bot_data["cfg"].ruta_bd))
+        cfg = self.app.bot_data["cfg"]
+        self._avisos = asyncio.create_task(avisos.correr(self.app.bot, cfg.ruta_bd, cfg.url_publica))
 
     async def detener(self) -> None:
         if self._avisos is not None:

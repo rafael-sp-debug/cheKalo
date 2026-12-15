@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Callable, Mapping, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
@@ -85,6 +85,42 @@ def crear_router(config: Config, ruta_bd: str, tareas: Callable[[], Mapping[str,
         return [{"estado": f["estado"], "pedido_centavos": f["pedido_centavos"],
                  "entregado_centavos": f["total_centavos"], "pagado": f["estado"] == "PAGADO",
                  "creado_en": f["creado_en"]} for f in filas]
+
+    @router.get("/api/publico/comprobante/{clave}")
+    def comprobante(clave: str) -> JSONResponse:
+        # Cabeceras y cuerpo iguales en 404 y 200: el enlace no debe revelar si la clave existe.
+        cabeceras = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex"}
+        # Solo columnas elegidas a mano: nada de nombres, teléfonos ni ids de Telegram o de Pey.
+        filas = _consultar(
+            ruta_bd,
+            "SELECT c.id, c.monto_centavos, c.pagado_en, p.id AS pedido_id, p.folio,"
+            " v.nombre AS proveedor, v.es_demo, r.clave_rastreo"
+            " FROM cobros c JOIN pedidos p ON p.id = c.pedido_id"
+            " JOIN proveedores v ON v.id = p.proveedor_id"
+            " LEFT JOIN cobros_rastreo r ON r.cobro_id = c.id"
+            " WHERE c.clave = ? AND c.tipo = 'PEDIDO' AND c.estado = 'PAGADO'", (clave,))
+        if not filas:
+            return JSONResponse({"detail": "Not Found"}, status_code=404, headers=cabeceras)
+        f = filas[0]
+        lineas = _consultar(
+            ruta_bd,
+            "SELECT articulo, cantidad, faltante, danada, precio_centavos FROM pedido_lineas"
+            " WHERE pedido_id = ? ORDER BY id", (f["pedido_id"],))
+        cuerpo = {
+            "proveedor": f["proveedor"],
+            "folio": "Demo" if f["es_demo"] else f["folio"],
+            "es_demo": bool(f["es_demo"]),
+            "lineas": [{"articulo": l["articulo"], "pedido": l["cantidad"],
+                        "llego": l["cantidad"] - l["faltante"] - l["danada"],
+                        "faltante": l["faltante"], "danada": l["danada"],
+                        "importe_centavos": (l["cantidad"] - l["faltante"] - l["danada"]) * l["precio_centavos"]}
+                       for l in lineas],
+            "pedido_centavos": sum(l["cantidad"] * l["precio_centavos"] for l in lineas),
+            "pagado_centavos": f["monto_centavos"],
+            "pagado_en": f["pagado_en"],
+            "clave_rastreo": f["clave_rastreo"],
+        }
+        return JSONResponse(cuerpo, headers=cabeceras)
 
     def exigir_panel(credenciales: Optional[HTTPBasicCredentials] = Depends(basico)) -> None:
         if not config.panel_usuario:

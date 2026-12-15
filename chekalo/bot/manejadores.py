@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import time
 from html import escape
 
 from telegram import ReplyKeyboardRemove, Update
@@ -15,16 +16,19 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Mess
 
 from chekalo import contrato as c
 from chekalo.bot import teclados, textos
+from chekalo.codigo import codigo_de_cobro
 from chekalo.pedidos import accesos, demo as pedido_demo, servicio
 from chekalo.db import conectar
 from chekalo.interprete.reglas import interpretar
 from chekalo.pedidos.calculo import pesos, total_centavos
 from chekalo.pedidos.excel import ExcelInvalido, leer_pedidos
+from chekalo.pedidos.resumen import resumen_del_dia
 
 log = logging.getLogger(__name__)
 VIVOS = ("CREADO", "ENVIADO", "INCIERTO")
 ACCIONES_DE_PEDIDO = ("abrir", "completa", "problema", "falta", "dano", "reiniciar", "listo", "sinfoto",
-                      "confirmar", "aceptar", "cobrar", "objetar", "reabrir", "cancelar")
+                      "confirmar", "aceptar", "aceptarqr", "cobrar", "qr", "objetar", "reabrir", "cancelar")
+ACCIONES_DE_TIENDA = ("aceptar", "aceptarqr", "cobrar", "qr", "objetar")
 MAX_ERRORES_EXCEL = 30  # un mensaje de Telegram no pasa de 4096 caracteres
 
 
@@ -107,13 +111,35 @@ async def _vista(update: Update, con, pedido_id: int, como_tienda: bool = False)
     await enviar(update, *vista(leer_pedido(con, pedido_id), como_tienda))
 
 
-async def _mostrar_cobro(update: Update, cobro: c.Cobro, con=None) -> None:
-    verificacion = cobro.tipo is c.TipoCobro.VERIFICACION
+async def _mostrar_cobro(update: Update, con, cobro: c.Cobro, pidio_qr: bool = False,
+                         pidio_push: bool = False) -> None:
+    """Único lugar que decide qué ve la tienda de un cobro: la foto del QR o un texto."""
+    verificacion, estado = cobro.tipo is c.TipoCobro.VERIFICACION, cobro.estado.value
+    f = con.execute("SELECT k.clave, q.imagen FROM cobros k LEFT JOIN cobros_qr q ON q.cobro_id = k.id"
+                    " WHERE k.id=?", (cobro.id,)).fetchone()
+    codigo = codigo_de_cobro(f["clave"])
+    if estado in VIVOS and f["imagen"] is not None:
+        quedan = cobro.vence_en - int(time.time())
+        if quedan <= 0:
+            return await enviar(update, _rotular(con, cobro.pedido_id, "tienda", textos.QR_VENCIDO))
+        folio = con.execute("SELECT folio FROM pedidos WHERE id=?", (cobro.pedido_id,)).fetchone()[0]
+        texto = textos.foto_qr(folio, cobro.monto_centavos, quedan, codigo)
+        if pidio_push:
+            texto = f"{textos.QR_VIGENTE}\n\n{texto}"
+        await update.effective_chat.send_photo(
+            f["imagen"], caption=_rotular(con, cobro.pedido_id, "tienda", texto), parse_mode=ParseMode.HTML)
+        return
     teclado = None
-    if cobro.estado.value in ("FALLIDO", "VENCIDO"):
+    if estado in ("FALLIDO", "VENCIDO"):
         teclado = (teclados.verificar(cobro.tienda_id, "Intentar de nuevo") if verificacion
-                   else teclados.cobrar(cobro.pedido_id, "Intentar de nuevo"))
-    texto = textos.cobro(cobro.estado.value, cobro.monto_centavos, verificacion)
+                   else teclados.cobrar(cobro.pedido_id, "Enviar cobro a mi banco" if pidio_qr else "Intentar de nuevo"))
+    texto = textos.cobro(estado, cobro.monto_centavos, codigo, verificacion, cobro.error_codigo)
+    if pidio_qr and estado == "FALLIDO":
+        texto = textos.QR_FALLIDO
+    elif pidio_qr and estado == "CREADO":  # otro toque lo está creando en este momento
+        texto = textos.QR_PREPARANDO
+    elif pidio_qr and estado in VIVOS:
+        texto += f"\n{textos.QR_ESPERA}"
     if not verificacion:
         texto = _rotular(con, cobro.pedido_id, "tienda", texto)
     await enviar(update, texto, teclado)
@@ -131,10 +157,10 @@ async def _error(update: Update, con, uid: int, e: c.ErrorCheKalo) -> None:
             pass
     texto = textos.error(e)
     if acceso:
-        texto = _rotular(con, pedido_id, "tienda" if datos[0] in ("aceptar", "objetar", "cobrar") else "repartidor", texto)
+        texto = _rotular(con, pedido_id, "tienda" if datos[0] in ACCIONES_DE_TIENDA else "repartidor", texto)
     await enviar(update, texto)
     if acceso and isinstance(e, (servicio.VersionObsoleta, servicio.TransicionInvalida)):
-        await _vista(update, con, pedido_id, datos[0] in ("aceptar", "objetar"))
+        await _vista(update, con, pedido_id, datos[0] in ACCIONES_DE_TIENDA)
 
 
 def manejador(fn):
@@ -281,7 +307,8 @@ async def _mostrar_pedidos(update, context, con, uid) -> None:
                 continue
             ultimo = cobros.ultimo_cobro(pid)
             if ultimo is not None and ultimo.estado.value in VIVOS:
-                await enviar(update, f"{textos.pedido(p)}\n\n{textos.cobro(ultimo.estado.value, ultimo.monto_centavos)}")
+                await enviar(update, textos.pedido(p))
+                await _mostrar_cobro(update, con, ultimo)
             else:
                 await enviar(update, textos.pedido(p), teclados.cobrar(pid))
     if not mostrados:
@@ -328,6 +355,13 @@ async def cancelar(update, context, con, uid):
     if not filas:
         return await enviar(update, "No tienes pedidos que se puedan cancelar.")
     await enviar(update, "¿Cuál pedido cancelo?", teclados.cancelar(filas))
+
+
+@manejador
+async def resumen(update, context, con, uid):
+    _salir_de_demo(con, uid)
+    datos = resumen_del_dia(con, uid, int(time.time()))
+    await enviar(update, textos.SIN_RESUMEN if datos is None else textos.resumen(datos))
 
 
 @manejador
@@ -488,23 +522,25 @@ async def _confirmar(update, context, con, uid, pid, v):
                                    if estado is c.EstadoPedido.CANCELADO else textos.DESGLOSE_ENVIADO))
 
 
-async def _aceptar(update, context, con, uid, pid, v):
+async def _aceptar(update, context, con, uid, pid, v, qr=False):
     try:
         servicio.aceptar(con, pid, uid, v)
     except servicio.TransicionInvalida:
-        # Segundo toque: el cobro ya se pidió y cobrar_pedido devuelve el vivo sin mandar otro.
+        # Segundo toque: el cobro ya se pidió y el servicio devuelve el vivo sin crear otro.
         if con.execute("SELECT estado FROM pedidos WHERE id=?", (pid,)).fetchone()[0] not in ("ACEPTADO", "PAGADO"):
             raise
-    await _cobrar(update, context, con, uid, pid)
+    await _cobrar(update, context, con, uid, pid, qr)
 
 
-async def _cobrar(update, context, con, uid, pid):
+async def _cobrar(update, context, con, uid, pid, qr=False):
+    servicio.exigir_acceso(con, pid, uid)  # a un ajeno no se le dice ni si el pedido ya se pagó
+    cobros = context.bot_data["cobros"]
     try:
-        cobro = await context.bot_data["cobros"].cobrar_pedido(pid, uid)
+        cobro = await (cobros.cobrar_con_qr if qr else cobros.cobrar_pedido)(pid, uid)
     except c.TiendaSinVerificar as e:
         tienda_id = con.execute("SELECT tienda_id FROM pedidos WHERE id=?", (pid,)).fetchone()[0]
         return await enviar(update, textos.error(e), teclados.verificar(tienda_id))
-    await _mostrar_cobro(update, cobro, con)
+    await _mostrar_cobro(update, con, cobro, pidio_qr=qr, pidio_push=not qr)
 
 
 async def _objetar(update, context, con, uid, pid, v):
@@ -529,7 +565,7 @@ async def _consentir(update, context, con, uid, tienda_id):
 
 
 async def _verificar(update, context, con, uid, tienda_id):
-    await _mostrar_cobro(update, await context.bot_data["cobros"].verificar_tienda(tienda_id, uid), con)
+    await _mostrar_cobro(update, con, await context.bot_data["cobros"].verificar_tienda(tienda_id, uid))
 
 
 async def _cancelar(update, context, con, uid, pid):
@@ -540,7 +576,8 @@ async def _cancelar(update, context, con, uid, pid):
 ACCIONES = {
     "abrir": _abrir, "completa": _completa, "problema": _problema, "falta": _falta, "dano": _dano,
     "reiniciar": _reiniciar, "listo": _listo, "sinfoto": _sin_foto, "confirmar": _confirmar,
-    "aceptar": _aceptar, "cobrar": _cobrar, "objetar": _objetar, "reabrir": _reabrir,
+    "aceptar": _aceptar, "aceptarqr": functools.partial(_aceptar, qr=True),
+    "cobrar": _cobrar, "qr": functools.partial(_cobrar, qr=True), "objetar": _objetar, "reabrir": _reabrir,
     "consentir": _consentir, "verificar": _verificar, "cancelar": _cancelar,
 }
 
@@ -564,13 +601,13 @@ def _enlace(context, inicio: str) -> str:
 def registrar(app: Application) -> None:
     for nombre, fn in (("start", inicio), ("ayuda", ayuda), ("pedidos", pedidos),
                        ("entregas", entregas), ("invitar", invitar), ("cancelar", cancelar),
-                       ("demo", demo)):
+                       ("demo", demo), ("resumen", resumen)):
         app.add_handler(CommandHandler(nombre, fn))
     app.add_handler(MessageHandler(filters.CONTACT, contacto))
     app.add_handler(MessageHandler(filters.PHOTO, foto))
     app.add_handler(MessageHandler(filters.Document.ALL, documento))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, texto_libre))
     # Los que cobran no bloquean: un cobro puede tardar 30 s y el bot sigue atendiendo a los demás.
-    app.add_handler(CallbackQueryHandler(boton, pattern=r"^(aceptar|cobrar|verificar):", block=False))
+    app.add_handler(CallbackQueryHandler(boton, pattern=r"^(aceptar|aceptarqr|cobrar|qr|verificar):", block=False))
     app.add_handler(CallbackQueryHandler(boton_excel, pattern=r"^excel:"))
     app.add_handler(CallbackQueryHandler(boton))

@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import logging
 from decimal import Decimal
@@ -7,7 +8,8 @@ import httpx
 import pytest
 
 from chekalo.cobros.pey import (
-    PeyBusquedaAgotada, PeyCliente, PeyError, PeyIncierto, PeyLimite, PeyRechazo, centavos_de, pesos)
+    IMAGEN_MAXIMA_BYTES, PeyBusquedaAgotada, PeyCliente, PeyError, PeyIncierto, PeyLimite, PeyRechazo,
+    centavos_de, pesos)
 
 LLAVE = "llave-secreta-xyz-123"
 TELEFONO = "5512345678"
@@ -67,6 +69,8 @@ async def test_200_devuelve_ids_y_manda_una_sola_peticion():
     (error_pey(400, "TIPO_NUEVO"), PeyIncierto, "TIPO_NUEVO"),
     (error_pey(401, "AUTH_ERROR"), PeyIncierto, "AUTH_ERROR"),
     (error_pey(400, "PEY_CONSISTENCY_ERROR"), PeyRechazo, "PEY_CONSISTENCY_ERROR"),
+    (error_pey(400, "CREATE_CODI_PN_ERROR"), PeyRechazo, "CREATE_CODI_PN_ERROR"),
+    (error_pey(500, "CREATE_CODI_PN_ERROR"), PeyIncierto, "CREATE_CODI_PN_ERROR"),
     (httpx.Response(200, json={"codiId": "1"}), PeyIncierto, None),
     (httpx.Response(200, text="<html>"), PeyIncierto, None),
     (httpx.Response(201, json=BUENO), PeyIncierto, None),
@@ -240,6 +244,18 @@ async def test_buscar_lanza_error_si_agota_5_paginas():
     assert len(s.peticiones) == 5
 
 
+@pytest.mark.parametrize("estado", ["PAID", "PENDING"])
+async def test_transacciones_de_clave_al_agotar_paginas_solo_devuelve_lo_hallado_si_hay_un_pago(estado):
+    hallada = {**item("B", 1_100, "clave-1"), "status": estado}
+    s = Servidor(lambda p: pagina([item("C", 1_100)] if p.url.params else [hallada], "siguiente"))
+    if estado == "PAID":
+        assert [t.id for t in await s.cliente().transacciones_de_clave("clave-1", 1_000)] == ["B"]
+    else:
+        with pytest.raises(PeyBusquedaAgotada):
+            await s.cliente().transacciones_de_clave("clave-1", 1_000)
+    assert len(s.peticiones) == 5
+
+
 async def test_buscar_propaga_fallo_de_pey():
     with pytest.raises(PeyIncierto):
         await Servidor(error_pey(500, "INTERNAL_SERVER_ERROR")).cliente().buscar_por_clave("c", 1_000)
@@ -341,3 +357,87 @@ async def test_probar_ante_rechazo_sale_con_codigo_de_rechazo(monkeypatch, capsy
     probar, s, cfg = _probar_con(monkeypatch, error_pey(400, "INVALID_PARAMETER"))
     assert await probar._probar(cfg, TELEFONO) == probar.SALIDA_RECHAZO
     assert "no salió" in capsys.readouterr().out and len(s.peticiones) == 1
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"datos-del-png"
+QR_BUENO = {"id": "AB12CD34EF", "qrString": "cadena-secreta-del-qr", "qrImage": base64.b64encode(PNG).decode()}
+
+
+def qr(c, **extra):
+    datos = dict(cobro_id=57, cobro_clave="clave-1", monto_centavos=16, concepto="Pedido 57 codigo 7F3A")
+    datos.update(extra)
+    return c.crear_qr(**datos)
+
+
+async def test_crear_qr_manda_el_cuerpo_exacto_y_devuelve_la_imagen():
+    s = Servidor(httpx.Response(201, json=QR_BUENO))
+    r = await qr(s.cliente())
+    assert (r.qr_id, r.imagen) == ("AB12CD34EF", PNG)
+    assert "PNG" not in repr(r)
+    assert [(p.method, p.url.path) for p in s.peticiones] == [("POST", "/codi/qr")]
+    assert json.loads(s.posts[0].content) == {
+        "amount": 0.16, "concept": "Pedido 57 codigo 7F3A", "expiration": 360, "numRef": "1000057",
+        "generateImage": True, "metadata": {"cobroClave": "clave-1", "entorno": "prueba"}}
+    await qr(s.cliente(), bank_account_id="01CUENTA")
+    assert json.loads(s.posts[1].content)["bankAccountId"] == "01CUENTA"
+
+
+@pytest.mark.parametrize("respuesta,clase", [
+    (error_pey(400, "INVALID_AMOUNT"), PeyRechazo),
+    (error_pey(429, "CALL_LIMIT_REACHED"), PeyLimite),
+    (error_pey(500, "INTERNAL_SERVER_ERROR"), PeyIncierto),
+    (httpx.ReadTimeout("lento"), PeyIncierto),
+    (httpx.Response(200, json=QR_BUENO), PeyIncierto),
+    (httpx.Response(201, json=[]), PeyIncierto),
+    (httpx.Response(201, json={**QR_BUENO, "id": ""}), PeyIncierto),
+    (httpx.Response(201, json={**QR_BUENO, "id": "a/b"}), PeyIncierto),
+    (httpx.Response(201, json={**QR_BUENO, "qrImage": None}), PeyIncierto),
+    (httpx.Response(201, json={**QR_BUENO, "qrImage": "no es base64 !"}), PeyIncierto),
+    (httpx.Response(201, json={**QR_BUENO, "qrImage": base64.b64encode(b"GIF89a").decode()}), PeyIncierto),
+    (httpx.Response(201, json={**QR_BUENO, "qrImage": base64.b64encode(
+        PNG + b"0" * IMAGEN_MAXIMA_BYTES).decode()}), PeyIncierto),
+])
+async def test_crear_qr_clasifica_cada_fallo_con_un_solo_post(respuesta, clase):
+    s = Servidor(respuesta)
+    with pytest.raises(PeyError) as e:
+        await qr(s.cliente())
+    assert type(e.value) is clase and len(s.peticiones) == 1
+
+
+@pytest.mark.parametrize("extra", [{"concepto": "Café"}, {"monto_centavos": 0}, {"cobro_id": 9_000_000},
+                                   {"cobro_clave": ""}])
+async def test_crear_qr_con_datos_invalidos_ni_sale(extra):
+    s = Servidor(httpx.Response(201, json=QR_BUENO))
+    with pytest.raises(ValueError):
+        await qr(s.cliente(), **extra)
+    assert s.peticiones == []
+
+
+async def test_transacciones_de_qr_lee_la_lista_y_rechaza_ids_que_cambian_la_ruta():
+    s = Servidor(pagina([item("B", 1_100), item("A", 1_000, "clave-1")], None))
+    txs = await s.cliente().transacciones_de_qr("AB12CD34EF")
+    assert [(t.id, t.cobro_clave) for t in txs] == [("B", None), ("A", "clave-1")]
+    assert s.peticiones[0].url.path == "/transaction/codi/qr/AB12CD34EF"
+    for malo in ("", "a/b", "../api-key"):
+        with pytest.raises(ValueError):
+            await s.cliente().transacciones_de_qr(malo)
+    assert len(s.peticiones) == 1
+
+
+@pytest.mark.parametrize("respuesta,clase", [
+    (error_pey(404, "NOT_FOUND"), PeyRechazo), (error_pey(400, "INVALID_PARAMETERS"), PeyRechazo),
+    (error_pey(429, "CALL_LIMIT_REACHED"), PeyLimite), (httpx.Response(404), PeyIncierto),
+    (httpx.Response(200, json={}), PeyIncierto)])
+async def test_transacciones_de_qr_clasifica_los_fallos(respuesta, clase):
+    with pytest.raises(PeyError) as e:
+        await Servidor(respuesta).cliente().transacciones_de_qr("AB12")
+    assert type(e.value) is clase
+
+
+@pytest.mark.parametrize("valor,esperado", [
+    ("0192191042", "0192191042"), ("a" * 40, "a" * 40), (192191042, None), ("", None), ("AB-12", None),
+    ("a" * 41, None), ("AB12\n", None), (None, None)])
+async def test_la_clave_de_rastreo_rara_se_omite_sin_perder_el_pago(valor, esperado):
+    texto = transaccion(status="PAID", datePaid=1_060, metadata={"trackingKey": valor})
+    t = await Servidor(httpx.Response(200, text=texto)).cliente().consultar("T1")
+    assert (t.estado, t.clave_rastreo) == ("PAID", esperado)
