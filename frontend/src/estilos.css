@@ -351,6 +351,8 @@ tbody th { font-weight: 600; }
 .demo-teclado:empty { display: none; }
 .demo-teclado .cinco { grid-template-columns: repeat(5, 1fr); }
 .demo-teclado .cinco .tecla { padding-inline: 2px; }
+.foto-chat { width: 12rem; max-width: 100%; margin-bottom: var(--e-1); background: var(--fondo); border-radius: var(--r-ch); overflow: hidden; }
+.foto-chat svg { display: block; width: 100%; height: auto; }
 .mini-ticket { margin-top: var(--e-2); padding: var(--e-2) var(--e-3); background: var(--superficie); border: 1px dashed var(--p-linea); border-radius: var(--r-ch); font-size: .8125rem; line-height: 1.5; }
 .mini-ticket p { margin: 0; }
 .mini-titulo { text-align: center; font-weight: 700; }
@@ -556,6 +558,7 @@ tbody th { font-weight: 600; }
 
 /* Pantallas bajas (laptops): menos aire alrededor para que el teléfono quepa entero. */
 @media (min-width: 56rem) and (max-height: 760px) {
+  .foto-chat { width: 6.5rem; }
   .escenario { gap: var(--e-2); padding: var(--e-3); }
   .escenario .pasos a { min-height: 40px; }
   .escenario .telefono-estado { height: 22px; }
