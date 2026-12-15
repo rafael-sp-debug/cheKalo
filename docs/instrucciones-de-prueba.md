@@ -53,8 +53,9 @@ entre el bot, cheKalo, Pey y tu banco. Al final están los últimos pedidos de l
 10. **Pide lo que faltó y califica.** En el aviso de pago toca «Pedir lo que faltó»: se crea un pedido con las piezas
     que no llegaron. Entrégalo, págalo y toca «Calificar la entrega».
 11. **Mira el día del proveedor.** Escribe `/resumen`: lo cobrado hoy, lo que falta por cobrar y lo que más faltó,
-    solo con tus pedidos de ejemplo. Toca «Lo que piden mis tiendas», elige la tienda y «Preguntarle si quiere lo mismo»; te llega la pregunta como
-    tienda: toca «Sí, mándame lo mismo». En `/pedidos` está «Ver lo que he recibido».
+    solo con tus pedidos de ejemplo. Toca «Lo que piden mis tiendas», elige la tienda y «Preguntarle si quiere lo
+    mismo»; te llega la pregunta como tienda: toca «Sí, mándame lo mismo». En `/pedidos` está «Ver lo que he
+    recibido».
 
 ## Qué conviene observar
 
