@@ -203,3 +203,14 @@ describe("Lo que sigue", () => {
     expect(within(seccion).getAllByRole("listitem")).toHaveLength(4);
   });
 });
+
+describe("Comandos del bot", () => {
+  it("lista los seis comandos dentro de Pruébalo tú", () => {
+    simularRed({ "/api/publico/config": { json: { bot_usuario: null, video_url: null } }, ...SIN_PEDIDOS });
+    render(<App />);
+    const seccion = screen.getByRole("region", { name: "Pruébalo tú" });
+    expect(within(seccion).getByRole("heading", { name: "Comandos del bot" })).toBeInTheDocument();
+    expect(within(seccion).getAllByRole("term").map((t) => t.textContent)).toEqual(
+      ["/demo", "/pedidos", "/entregas", "/ayuda", "/invitar", "/cancelar"]);
+  });
+});

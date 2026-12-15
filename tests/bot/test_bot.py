@@ -1,6 +1,10 @@
+import json
+import re
 from pathlib import Path
 
 import pytest
+from telegram.error import NetworkError
+from telegram.ext import CommandHandler
 
 from chekalo import contrato as c
 from chekalo.bot import textos
@@ -240,3 +244,24 @@ async def test_motivo_que_ya_no_aplica_limpia_el_paso(mundo):
                  TIENDA) == [(None, None)]
     await e.escribir(TIENDA, "hola")
     assert e.ultimo(TIENDA) == textos.AYUDA
+
+
+async def test_el_menu_tiene_los_comandos_que_el_bot_atiende(escena):
+    e = escena
+    await e.bot.poner_menu()
+    enviados = [p["commands"] for m, p in e.tg.llamadas if m == "setMyCommands"][-1]
+    enviados = json.loads(enviados) if isinstance(enviados, str) else enviados
+    nombres = {x["command"] for x in enviados}
+    atendidos = {n for grupo in e.bot.app.handlers.values() for h in grupo
+                 if isinstance(h, CommandHandler) for n in h.commands}
+    assert nombres == atendidos - {"start"}
+    # La página lista los mismos comandos.
+    pagina = (RAIZ / "frontend/src/components/Comandos.tsx").read_text(encoding="utf-8")
+    assert set(re.findall(r'comando: "/([a-z]+)"', pagina)) == nombres
+
+
+async def test_si_telegram_rechaza_el_menu_el_bot_sigue(escena, monkeypatch):
+    async def falla(*_, **__):
+        raise NetworkError("sin red")
+    monkeypatch.setattr(type(escena.bot.app.bot), "set_my_commands", falla)
+    await escena.bot.poner_menu()

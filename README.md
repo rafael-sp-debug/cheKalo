@@ -84,6 +84,15 @@ La demo corre en Telegram: tú haces de repartidor y de tienda, y el cobro de $0
 Necesitas Telegram y un banco con CoDi activo en el mismo número. Entra con `/demo` en el bot (el enlace aparece en la
 página cuando el bot de producción está activo). Cada persona puede hacer hasta 3 cobros de demo cada 24 horas.
 
+| Comando | Quién | Para qué |
+|---|---|---|
+| `/demo` | Cualquiera | Crear un pedido de ejemplo |
+| `/pedidos` | Tienda | Revisar, aceptar o pagar; pedir otro cobro si el anterior venció |
+| `/entregas` | Repartidor | Abrir las entregas pendientes |
+| `/invitar` | Proveedor | Crear un enlace para un repartidor |
+| `/cancelar` | Proveedor | Cancelar un pedido que todavía no se acepta |
+| `/ayuda` | Cualquiera | Ver qué puede hacer el bot |
+
 <img src="docs/img/pedidos.png" alt="Últimos pedidos de la demo, sin nombres ni teléfonos" width="100%">
 
 La página lista los diez pedidos de demo más recientes, sin nombres ni teléfonos.

@@ -1,5 +1,6 @@
 import type { Config } from "../lib/api";
 import type { Remoto } from "../lib/useRemoto";
+import { Comandos } from "./Comandos";
 import { DemoTelefono } from "./DemoTelefono";
 import { Revelar } from "./Revelar";
 
@@ -49,6 +50,7 @@ export function Prueba({ config, recargar }: { config: Remoto<Config>; recargar:
           </ul>
         </div>
       </div>
+      <Comandos />
     </Revelar>
   );
 }

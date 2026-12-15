@@ -15,6 +15,15 @@ AYUDA = ("Hola. Con este bot se cobra lo que de verdad llegó.\n"
          "• Repartidor: /entregas muestra tus pedidos.\n"
          "• Tienda: /pedidos muestra lo que tienes por revisar o pagar.\n"
          "• ¿Quieres probarlo? /demo crea un pedido de ejemplo y te cobra unos centavos.")
+# Menú «/» de Telegram. La página muestra los mismos en frontend/src/components/Comandos.tsx.
+COMANDOS = (
+    ("demo", "Probar con un pedido de ejemplo"),
+    ("pedidos", "Tienda: lo que tienes por revisar o pagar"),
+    ("entregas", "Repartidor: tus entregas pendientes"),
+    ("invitar", "Proveedor: enlace para un repartidor"),
+    ("cancelar", "Proveedor: cancelar un pedido"),
+    ("ayuda", "Qué puede hacer el bot"),
+)
 PEDIR_CONTACTO = ("Para ver tus pedidos necesito tu número. Toca «Compartir mi teléfono».\n"
                   "Debe ser el mismo número de tu banco con CoDi.")
 CONTACTO_AJENO = "Solo puedo usar tu propio número. Tócalo con el botón «Compartir mi teléfono»."
