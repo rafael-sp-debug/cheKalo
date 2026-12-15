@@ -52,7 +52,7 @@ Hace falta Telegram y un banco con CoDi activo en el mismo número.
 
 Proveedores pequeños y medianos que surten a tiendas de barrio, y tiendas que quieren pagar solo lo que recibieron, sin efectivo y con comprobante. [comprobar: qué dijeron las personas que lo probaron, citado con su permiso]
 
-Lo que sigue: llevar el mismo recorrido a WhatsApp.
+Lo que sigue: llevar el mismo recorrido a WhatsApp y emitir la factura por lo que de verdad llegó.
 
 ## Equipo
 

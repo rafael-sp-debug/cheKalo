@@ -116,6 +116,8 @@ Hoy funciona en Telegram, con botones o con palabras, y cobra por CoDi. Esto es 
 - **WhatsApp:** el mismo recorrido, en la app que las tiendas ya usan.
 - **Alta de proveedores en línea:** que cada proveedor se registre y conecte su cuenta sin ayuda del equipo.
 - **Reporte de faltantes:** qué productos faltan o se dañan más, por ruta y por semana.
+- **Factura correcta a la primera:** al confirmarse el pago, emitir la factura por lo que de verdad llegó, sin notas de
+  crédito por faltantes.
 
 ## Página pública
 
