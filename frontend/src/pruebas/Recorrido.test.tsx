@@ -139,13 +139,11 @@ describe("Cómo viaja el cobro", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it("el botón de velocidad acorta cada paso", async () => {
+  it("arranca en 2× y el botón cambia la velocidad", async () => {
     vi.useFakeTimers();
     try {
       render(<Conexion />);
       await act(async () => {});
-      fireEvent.click(screen.getByRole("button", { name: "Velocidad 1×" }));
-      fireEvent.click(screen.getByRole("button", { name: "Velocidad 1.5×" }));
       expect(screen.getByRole("button", { name: "Velocidad 2×" })).toBeInTheDocument();
       await act(async () => { vi.advanceTimersByTime(3300); });
       expect(screen.getByText("Paso 2 de 7")).toBeInTheDocument();

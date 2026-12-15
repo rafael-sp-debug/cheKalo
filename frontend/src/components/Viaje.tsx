@@ -233,7 +233,7 @@ export function Viaje() {
   const reducido = useReducedMotion();
   const [paso, setPaso] = useState(0);
   const [andando, setAndando] = useState(!reducido);
-  const [marcha, setMarcha] = useState(0);
+  const [marcha, setMarcha] = useState(VELOCIDADES.length - 1); // arranca en 2×
   const velocidad = VELOCIDADES[marcha];
   // Dónde va la barra, en pasos: 2.5 es a medio camino entre el 3 y el 4. Al pausar se queda ahí.
   const avance = useMotionValue(0);
