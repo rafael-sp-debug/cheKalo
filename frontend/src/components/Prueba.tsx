@@ -9,7 +9,7 @@ export function Prueba({ config, recargar }: { config: Remoto<Config>; recargar:
     <Revelar as="section" id="pruebalo" className="seccion" aria-labelledby="t-prueba">
       <h2 id="t-prueba">Pruébalo tú</h2>
       <p className="intro">
-        Toca los botones del teléfono: haces de repartidor y de tienda, y ves cómo baja el cobro a lo que llegó.
+        Dos personas, dos teléfonos: el repartidor marca lo que llegó y la tienda paga solo eso. Toca los botones de cada uno.
         Es una simulación; para un cobro real de centavos, usa el bot en Telegram.
       </p>
       <div className="prueba">
@@ -43,7 +43,8 @@ export function Prueba({ config, recargar }: { config: Remoto<Config>; recargar:
             <li>Telegram en tu teléfono.</li>
             <li>Un banco con CoDi activo en el mismo número que usas en Telegram.</li>
             <li>
-              Es una demo con centavos: tú haces de repartidor y de tienda, y el cobro de $0.16 llega a la cuenta del
+              Es una demo con centavos: haces los dos papeles en tu propio chat, y cada mensaje dice si te toca ser
+              repartidor o tienda. El cobro de $0.16 llega a la cuenta del
               equipo, que hace de proveedor. El bot toma tu número del contacto que compartes; nunca lo escribes,
               así que nadie puede mandarle cobros a otra persona.
             </li>

@@ -1,16 +1,36 @@
 import { m, useReducedMotion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { dinero } from "../lib/dinero";
 import { ejemplo, type Linea } from "../lib/ejemplo";
 import { curva, distancia, duracion } from "../lib/movimiento";
 import { CabeceraChat, Telefono } from "./Telefono";
 
 // Simulación del recorrido del bot en el navegador: no llama al servidor ni manda cobros.
+// Cada persona tiene su propio teléfono, para que se vea quién hace qué.
 
 type Rol = "repartidor" | "tienda";
-interface Mensaje { id: number; de: "bot" | "yo"; rol?: Rol; lineas: string[] }
+interface Mensaje { id: number; en: Rol; de: "bot" | "yo"; lineas: string[] }
 interface Boton { texto: string; accion: () => void; principal?: boolean; etiqueta?: string }
 type Etapa = "inicio" | "ajuste" | "foto" | "confirmar" | "tienda" | "banco" | "fin";
+interface Respuesta { bot: Omit<Mensaje, "id">[]; despues: Etapa }
+
+const ROLES = ["repartidor", "tienda"] as const;
+const TITULO: Record<Rol, string> = { repartidor: "Teléfono del repartidor", tienda: "Teléfono de la tienda" };
+const CORTO: Record<Rol, string> = { repartidor: "Repartidor", tienda: "Tienda" };
+const ESPERA: Record<Rol, string> = {
+  repartidor: "Esperando respuesta de la tienda.",
+  tienda: "Aquí le llegará a la tienda lo que el repartidor confirme.",
+};
+const TURNO: Record<Etapa, [string, string]> = {
+  inicio: ["Eres el repartidor", "Llegaste a la tienda. ¿Llegó completo el pedido?"],
+  ajuste: ["Eres el repartidor", "Marca lo que faltó o llegó dañado y mira cómo baja el cobro."],
+  foto: ["Eres el repartidor", "Puedes guardar una foto como prueba."],
+  confirmar: ["Eres el repartidor", "Confirma, y el desglose le llega a la tienda."],
+  tienda: ["Ahora eres la tienda", "Revisa lo que llegó y decide si pagas."],
+  banco: ["Ahora eres la tienda", "Apruebas el cobro en la app de tu banco."],
+  fin: ["Listo", "Cada quien recibió el aviso en su propio teléfono."],
+};
+const rolDe = (e: Etapa): Rol => (e === "tienda" || e === "banco" ? "tienda" : "repartidor");
 
 // Arranca con todo entregado; la persona marca lo que faltó.
 const BASE: Linea[] = ejemplo("demo").lineas.map((l) => ({ ...l, entregado: l.pedido }));
@@ -23,7 +43,16 @@ const desglose = (ls: Linea[]) => {
   return cambios.length ? cambios.map((l) => `${l.nombre}: ${l.pedido} → ${l.entregado}`) : ["Llegó todo completo"];
 };
 
-function Burbuja({ msg, conRol }: { msg: Mensaje; conRol: boolean }) {
+const inicial = (): Mensaje[] => [
+  { id: 0, en: "repartidor", de: "bot", lineas: ["Pedido de hoy", resumen(BASE), `Total: ${dinero(TOTAL_PEDIDO)}`] },
+];
+
+const agregar = (ms: Mensaje[], nuevos: Omit<Mensaje, "id">[]) => {
+  const desde = Math.max(-1, ...ms.map((x) => x.id)) + 1;
+  return [...ms, ...nuevos.map((n, i) => ({ ...n, id: desde + i }))];
+};
+
+function Burbuja({ msg }: { msg: Mensaje }) {
   const reducido = useReducedMotion();
   return (
     <m.li
@@ -32,100 +61,93 @@ function Burbuja({ msg, conRol }: { msg: Mensaje; conRol: boolean }) {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reducido ? duracion.rapida : duracion.normal, ease: curva.suave }}
     >
-      {msg.rol && <span className={conRol ? "quien" : "sr-only"}>Como {msg.rol}</span>}
       {msg.lineas.map((l, i) => <span key={i} className="linea">{l}</span>)}
     </m.li>
   );
 }
 
 export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
-  const [mensajes, setMensajes] = useState<Mensaje[]>([]);
+  const [mensajes, setMensajes] = useState<Mensaje[]>(inicial);
   const [lineas, setLineas] = useState<Linea[]>(BASE);
   const [etapa, setEtapa] = useState<Etapa>("inicio");
-  const [escribiendo, setEscribiendo] = useState(false);
-  const [bancoAbierto, setBancoAbierto] = useState(false);
-  const lista = useRef<HTMLDivElement>(null);
-  const teclado = useRef<HTMLDivElement>(null);
-  const banco = useRef<HTMLDivElement>(null);
-  const interactuo = useRef(false);
-  const siguienteId = useRef(0);
-  const temporizador = useRef<number | undefined>(undefined);
+  // Lo que el bot está por contestar; mientras exista, "escribe".
+  const [pendiente, setPendiente] = useState<Respuesta | null>(null);
+  const [interactuo, setInteractuo] = useState(false);
+  // En celular se ve un teléfono a la vez: el de quien tiene el turno, salvo que se elija el otro.
+  const [mirando, setMirando] = useState<Rol>("repartidor");
+  const caja = useRef<HTMLDivElement>(null);
 
   const total = totalDe(lineas);
+  const turno = rolDe(etapa);
+  const escribiendo = pendiente !== null;
 
-  const agregar = (...nuevos: Omit<Mensaje, "id">[]) =>
-    setMensajes((ms) => [...ms, ...nuevos.map((n) => ({ ...n, id: siguienteId.current++ }))]);
-
-  // El bot "escribe" un momento antes de contestar; luego cambia la etapa (y con ella los botones).
-  const responder = (yo: string | null, bot: Omit<Mensaje, "id">[], despues: Etapa, alTerminar?: () => void) => {
-    interactuo.current = true;
-    // Cada fase muestra solo su intercambio (la última pregunta del bot, la respuesta y lo nuevo): no hay que deslizar.
-    setMensajes((ms) => {
-      const ultimoBot = [...ms].reverse().find((x) => x.de === "bot");
-      return ultimoBot ? [ultimoBot] : [];
-    });
-    if (yo) agregar({ de: "yo", lineas: [yo] });
-    setEscribiendo(true);
-    window.clearTimeout(temporizador.current);
-    const hecho = () => {
-      setEscribiendo(false);
-      agregar(...bot);
-      setEtapa(despues);
-      alTerminar?.();
-    };
-    if (pausa === 0) hecho();
-    else temporizador.current = window.setTimeout(hecho, pausa);
-  };
-
-  const empezar = () => {
-    window.clearTimeout(temporizador.current);
-    setLineas(BASE);
-    setBancoAbierto(false);
-    setEscribiendo(false);
-    setMensajes([]);
-    siguienteId.current = 0;
-    agregar({
-      de: "bot", rol: "repartidor",
-      lineas: ["Pedido de hoy", resumen(BASE), `Total: ${dinero(TOTAL_PEDIDO)}`],
-    });
-    setEtapa("inicio");
-  };
-
-  useEffect(() => {
-    empezar();
-    return () => window.clearTimeout(temporizador.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const entregar = useCallback(({ bot, despues }: Respuesta) => {
+    setMensajes((ms) => agregar(ms, bot));
+    setEtapa(despues);
+    setPendiente(null);
+    // Al terminar se queda donde la persona estaba: ahí ve el aviso de pago.
+    if (despues !== "fin") setMirando(rolDe(despues));
   }, []);
 
-  // Baja el chat al último mensaje sin mover la página.
+  // El bot "escribe" un momento antes de contestar; luego cambia la etapa (y con ella los botones).
+  const responder = (yo: string | null, bot: Omit<Mensaje, "id">[], despues: Etapa) => {
+    setInteractuo(true);
+    // Cada teléfono guarda solo su último intercambio: no hay que deslizar.
+    setMensajes((ms) => {
+      const ultimo = ms.filter((x) => x.en === turno && x.de === "bot").slice(-1);
+      const quedan = [...ms.filter((x) => x.en !== turno), ...ultimo];
+      return yo ? agregar(quedan, [{ en: turno, de: "yo", lineas: [yo] }]) : quedan;
+    });
+    if (pausa === 0) entregar({ bot, despues });
+    else setPendiente({ bot, despues });
+  };
+
   useEffect(() => {
-    const el = lista.current;
-    if (!el) return;
-    const cuadro = requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });
+    if (!pendiente) return;
+    const t = window.setTimeout(() => entregar(pendiente), pausa);
+    return () => window.clearTimeout(t);
+  }, [pendiente, pausa, entregar]);
+
+  const empezar = () => {
+    setPendiente(null);
+    setLineas(BASE);
+    setMensajes(inicial());
+    setEtapa("inicio");
+    setMirando("repartidor");
+  };
+
+  // Baja cada chat al último mensaje sin mover la página.
+  useEffect(() => {
+    const cuadro = requestAnimationFrame(() => {
+      caja.current?.querySelectorAll(".demo-mensajes").forEach((el) => { el.scrollTop = el.scrollHeight; });
+    });
     return () => cancelAnimationFrame(cuadro);
   }, [mensajes, escribiendo, etapa]);
 
   // Al cambiar los botones, el foco pasa al primero para no quedar en body.
   useEffect(() => {
-    if (!interactuo.current || escribiendo) return;
-    const zona = bancoAbierto ? banco.current : teclado.current;
-    zona?.querySelector("button")?.focus({ preventScroll: true });
-  }, [etapa, escribiendo, bancoAbierto]);
+    if (!interactuo || escribiendo) return;
+    const zona = etapa === "banco" ? ".aviso-banco button" : etapa === "fin" ? ".demo-otra" : ".demo-teclado button";
+    caja.current?.querySelector<HTMLButtonElement>(zona)?.focus({ preventScroll: true });
+  }, [etapa, escribiendo, interactuo]);
 
   const marcar = (clave: string) => {
-    interactuo.current = true;
+    setInteractuo(true);
     setLineas((ls) => ls.map((l) => (l.clave === clave && l.entregado > 0 ? { ...l, entregado: l.entregado - 1 } : l)));
   };
 
-  const pedirConfirmacion = (yo: string | null) =>
-    responder(yo, [{ de: "bot", rol: "repartidor", lineas: [...desglose(lineas), `A cobrar: ${dinero(total)}`, "¿Lo confirmas?"] }], "confirmar");
+  const alRepartidor = (...ls: string[]): Omit<Mensaje, "id"> => ({ en: "repartidor", de: "bot", lineas: ls });
+  const aLaTienda = (...ls: string[]): Omit<Mensaje, "id"> => ({ en: "tienda", de: "bot", lineas: ls });
+
+  const pedirConfirmacion = (yo: string) =>
+    responder(yo, [alRepartidor(...desglose(lineas), `A cobrar: ${dinero(total)}`, "¿Lo confirmas?")], "confirmar");
 
   const botones: Boton[] = (() => {
     switch (etapa) {
       case "inicio":
         return [
           { texto: "Entrega completa", accion: () => pedirConfirmacion("Entrega completa") },
-          { texto: "Hubo un problema", principal: true, accion: () => responder("Hubo un problema", [{ de: "bot", rol: "repartidor", lineas: ["Marca lo que faltó o llegó dañado."] }], "ajuste") },
+          { texto: "Hubo un problema", principal: true, accion: () => responder("Hubo un problema", [alRepartidor("Marca lo que faltó o llegó dañado.")], "ajuste") },
         ];
       case "ajuste":
         return [
@@ -137,10 +159,10 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
           {
             texto: "Listo", principal: true,
             accion: () => total === 0
-              ? responder("Listo", [{ de: "bot", lineas: ["No se entregó nada, así que el pedido quedó cancelado."] }], "fin")
+              ? responder("Listo", [alRepartidor("No se entregó nada, así que el pedido quedó cancelado."), aLaTienda("Tu pedido se canceló: no llegó nada. No se te cobra.")], "fin")
               : total === TOTAL_PEDIDO
                 ? pedirConfirmacion("Listo")
-                : responder("Listo", [{ de: "bot", rol: "repartidor", lineas: ["Mándame una foto de lo dañado."] }], "foto"),
+                : responder("Listo", [alRepartidor("Mándame una foto de lo dañado.")], "foto"),
           },
         ];
       case "foto":
@@ -149,72 +171,95 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
         return [{
           texto: `Confirmar ${dinero(total)}`, principal: true,
           accion: () => responder(`Confirmar ${dinero(total)}`, [
-            { de: "bot", rol: "repartidor", lineas: ["Le mandé el desglose a la tienda."] },
-            { de: "bot", rol: "tienda", lineas: ["Llegó tu pedido:", resumen(lineas), `A pagar: ${dinero(total)}`] },
+            alRepartidor("Le mandé el desglose a la tienda."),
+            aLaTienda("Llegó tu pedido:", resumen(lineas), `A pagar: ${dinero(total)}`),
           ], "tienda"),
         }];
       case "tienda":
         return [
-          { texto: `Aceptar y pagar ${dinero(total)}`, principal: true, accion: () => responder(`Aceptar y pagar ${dinero(total)}`, [{ de: "bot", rol: "tienda", lineas: ["Te llegó el cobro CoDi a tu banco."] }], "banco", () => setBancoAbierto(true)) },
-          { texto: "Objetar", accion: () => responder("Objetar: faltó una caja completa", [{ de: "bot", rol: "tienda", lineas: ["Listo. Le avisé al repartidor."] }], "fin") },
+          { texto: `Aceptar y pagar ${dinero(total)}`, principal: true, accion: () => responder(`Aceptar y pagar ${dinero(total)}`, [aLaTienda("Te llegó el cobro CoDi a tu banco.")], "banco") },
+          { texto: "Objetar", accion: () => responder("Objetar: faltó una caja completa", [aLaTienda("Listo. Le avisé al repartidor."), alRepartidor("La tienda no está de acuerdo: faltó una caja completa.", "No se cobró nada.")], "fin") },
         ];
       default:
         return [];
     }
   })();
 
-  const aprobar = () => {
-    setBancoAbierto(false);
-    responder(null, [{ de: "bot", lineas: [`Pagado: ${dinero(total)} ✓`] }], "fin");
-  };
+  const aprobar = () => responder(null, [
+    aLaTienda(`Pagado: ${dinero(total)} ✓`, "Solo pagaste lo que llegó."),
+    alRepartidor(`La tienda pagó ${dinero(total)} ✓`, "Entrega cerrada."),
+  ], "fin");
+  const rechazar = () => responder(null, [
+    aLaTienda("El cobro no se aprobó. Puedes pedir otro desde /pedidos."),
+    alRepartidor("La tienda todavía no paga."),
+  ], "fin");
+
+  const [quien, que] = TURNO[etapa];
 
   return (
-    <div className="demo-tel">
-      <Telefono etiqueta="Demo simulada del bot de cheKalo" cabecera={<CabeceraChat nombre="Bot de cheKalo" detalle={escribiendo ? "escribiendo…" : "simulación"} />}>
-        <div className="demo-mensajes" ref={lista}>
-          <ul className="chat-lista" role="log" aria-label="Mensajes de la demo" aria-live="polite">
-            {mensajes.map((msg, i) => {
-              // La etiqueta de papel solo se ve cuando cambia; el lector de pantalla la oye siempre.
-              const previo = mensajes.slice(0, i).reverse().find((x) => x.rol);
-              return <Burbuja key={msg.id} msg={msg} conRol={!!msg.rol && previo?.rol !== msg.rol} />;
-            })}
-          </ul>
-          {escribiendo && <p className="escribiendo" aria-hidden="true"><span /><span /><span /></p>}
-        </div>
+    <div className="demo-tel" ref={caja}>
+      <div className="demo-turno" aria-live="polite">
+        <p><strong>{quien}.</strong> {que}</p>
+        {etapa === "fin" && !escribiendo && <button type="button" className="boton primario demo-otra" onClick={empezar}>Empezar de nuevo</button>}
+      </div>
 
-        <div className="demo-teclado" ref={teclado}>
-          {!escribiendo && etapa === "ajuste" && (
-            <p className="demo-total num" aria-live="polite">A cobrar: {dinero(total)}{total !== TOTAL_PEDIDO && <> <s>{dinero(TOTAL_PEDIDO)}</s></>}</p>
-          )}
-          {!escribiendo && !bancoAbierto && botones.length > 0 && (
-            <div className={`teclas${etapa === "ajuste" ? " dos" : ""}`}>
-              {botones.map((b, i) => (
-                <button key={`${etapa}-${i}`} type="button" aria-label={b.etiqueta} className={`tecla${b.principal ? " principal" : ""}`} onClick={b.accion}>{b.texto}</button>
-              ))}
-            </div>
-          )}
-          {!escribiendo && etapa === "fin" && (
-            <button type="button" className="tecla principal" onClick={empezar}>Empezar de nuevo</button>
-          )}
-        </div>
+      <div className="demo-pestanas" role="group" aria-label="Qué teléfono ver">
+        {ROLES.map((r) => (
+          <button key={r} type="button" aria-pressed={mirando === r} onClick={() => setMirando(r)}>{CORTO[r]}</button>
+        ))}
+      </div>
 
-        {bancoAbierto && (
-          <m.div
-            ref={banco} className="aviso-banco" role="dialog" aria-label="Cobro CoDi en la app del banco (maqueta)"
-            initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: duracion.normal, ease: curva.suave }}
-          >
-            <p className="celular-barra">Mi banco <span>(maqueta)</span></p>
-            <p className="celular-aviso">Solicitud de cobro CoDi</p>
-            <p className="celular-monto num">{dinero(total)}</p>
-            <p className="aviso-para">Para: cuenta del proveedor (en la demo, el equipo)</p>
-            <div className="teclas">
-              <button type="button" className="tecla principal" onClick={aprobar}>Aprobar</button>
-              <button type="button" className="tecla" onClick={() => { setBancoAbierto(false); responder(null, [{ de: "bot", lineas: ["El cobro no se aprobó. Puedes pedir otro desde /pedidos."] }], "fin"); }}>Rechazar</button>
+      <div className="demo-par">
+        {ROLES.map((rol) => {
+          const activo = etapa !== "fin" && turno === rol;
+          const suyos = mensajes.filter((x) => x.en === rol);
+          const escribe = pendiente?.bot.some((b) => b.en === rol) ?? false;
+          return (
+            <div key={rol} className="demo-lado" data-rol={rol} data-activo={activo || undefined} data-oculto={mirando !== rol || undefined}>
+              <p className="demo-duenio">{TITULO[rol]} {activo && <span>Te toca</span>}</p>
+              <Telefono etiqueta={TITULO[rol]} cabecera={<CabeceraChat nombre="Bot de cheKalo" detalle={escribe ? "escribiendo…" : "simulación"} />}>
+                <div className="demo-mensajes">
+                  <ul className="chat-lista" role="log" aria-label={`Mensajes: ${CORTO[rol].toLowerCase()}`} aria-live="polite">
+                    {suyos.map((msg) => <Burbuja key={msg.id} msg={msg} />)}
+                  </ul>
+                  {escribe && <p className="escribiendo" aria-hidden="true"><span /><span /><span /></p>}
+                  {!activo && !escribe && etapa !== "fin" && <p className="demo-espera">{ESPERA[rol]}</p>}
+                </div>
+
+                {activo && !escribiendo && botones.length > 0 && (
+                  <div className="demo-teclado">
+                    {etapa === "ajuste" && (
+                      <p className="demo-total num" aria-live="polite">A cobrar: {dinero(total)}{total !== TOTAL_PEDIDO && <> <s>{dinero(TOTAL_PEDIDO)}</s></>}</p>
+                    )}
+                    <div className={`teclas${etapa === "ajuste" ? " dos" : ""}`}>
+                      {botones.map((b, i) => (
+                        <button key={`${etapa}-${i}`} type="button" aria-label={b.etiqueta} className={`tecla${b.principal ? " principal" : ""}`} onClick={b.accion}>{b.texto}</button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {rol === "tienda" && etapa === "banco" && !escribiendo && (
+                  <m.div
+                    className="aviso-banco" role="dialog" aria-label="Cobro CoDi en la app del banco (maqueta)"
+                    initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: duracion.normal, ease: curva.suave }}
+                  >
+                    <p className="celular-barra">Mi banco <span>(maqueta)</span></p>
+                    <p className="celular-aviso">Solicitud de cobro CoDi</p>
+                    <p className="celular-monto num">{dinero(total)}</p>
+                    <p className="aviso-para">Para: cuenta del proveedor (en la demo, el equipo)</p>
+                    <div className="teclas">
+                      <button type="button" className="tecla principal" onClick={aprobar}>Aprobar</button>
+                      <button type="button" className="tecla" onClick={rechazar}>Rechazar</button>
+                    </div>
+                  </m.div>
+                )}
+              </Telefono>
             </div>
-          </m.div>
-        )}
-      </Telefono>
+          );
+        })}
+      </div>
       <p className="nota-chat">Simulación en tu navegador: no se manda ningún cobro ni se guarda nada.</p>
     </div>
   );
