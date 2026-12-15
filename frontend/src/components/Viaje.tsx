@@ -60,9 +60,15 @@ function puntos([a, c, b]: Ruta, ritmo: (t: number) => number) {
   const eje = (k: 0 | 1) => ts.map((t) => (1 - t) ** 2 * a[k] + 2 * t * (1 - t) * c[k] + t * t * b[k]);
   return { x: eje(0), y: eje(1) };
 }
-// El camino se dibuja y lo que viaja sale cuando ya va adelantado.
-const DIBUJO = 1.1;
-const SALIDA = 0.5;
+/** Qué parte del camino lleva recorrida en cada uno de esos puntos, para que el rastro vaya justo detrás. */
+function recorrido({ x, y }: { x: number[]; y: number[] }) {
+  const suma = [0];
+  for (let i = 1; i < x.length; i++) suma.push(suma[i - 1] + Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]));
+  const total = suma[suma.length - 1];
+  return suma.map((s) => (total ? s / total : 1));
+}
+// La nota y su rastro comparten reloj.
+const RELOJ = { duration: 2.6, ease: "linear", delay: 0.3 } as const;
 const trazo = ([a, c, b]: Ruta) => `M${a}Q${c} ${b}`;
 
 function Moneda({ r = 13 }: { r?: number }) {
@@ -99,7 +105,7 @@ function Escena({ paso }: { paso: number }) {
   const viajando = paso === PASO_DINERO && !reducido;
   return (
     <svg className="viaje-escena" viewBox="0 16 400 266" aria-hidden="true">
-      {/* La máscara se va trazando y descubre los puntos desde el origen hasta el destino */}
+      {/* La máscara descubre los puntos uno a uno, detrás de lo que se mueve */}
       <AnimatePresence>
         {rutas.map((ruta, i) => {
           const id = `camino-${paso}-${i}`;
@@ -107,8 +113,8 @@ function Escena({ paso }: { paso: number }) {
             <m.g key={id} exit={{ opacity: 0 }} transition={{ duration: duracion.normal }}>
               <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="400" height="290">
                 <m.path d={trazo(ruta)} fill="none" stroke="#fff" strokeWidth="10"
-                  initial={{ pathLength: reducido ? 1 : 0 }} animate={{ pathLength: 1 }}
-                  transition={{ duration: DIBUJO, ease: "easeInOut" }} />
+                  initial={{ pathLength: reducido ? 1 : 0 }}
+                  animate={{ pathLength: reducido ? 1 : recorrido(puntos(ruta, suavizar)) }} transition={RELOJ} />
               </mask>
               <path d={trazo(ruta)} className="v-camino" mask={`url(#${id})`} />
             </m.g>
@@ -185,7 +191,7 @@ function Escena({ paso }: { paso: number }) {
         const fin = { x: ruta[2][0], y: ruta[2][1] };
         return (
           <m.g key={`${paso}-${i}`} initial={reducido ? fin : { x: ruta[0][0], y: ruta[0][1] }}
-            animate={reducido ? fin : puntos(ruta, suavizar)} transition={{ duration: 1.8, ease: "linear", delay: SALIDA }}
+            animate={reducido ? fin : puntos(ruta, suavizar)} transition={RELOJ}
             exit={{ opacity: 0, transition: { duration: duracion.normal } }}>
             <m.g initial={{ scale: reducido ? 1 : 0 }} animate={{ scale: 1 }} transition={{ duration: duracion.normal, ease: curva.suave }}>
             {lleva === "nota" ? (
