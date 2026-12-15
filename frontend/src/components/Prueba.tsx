@@ -46,7 +46,7 @@ export function Prueba({ config, recargar }: { config: Remoto<Config>; recargar:
           <ul className="requisitos">
             <li><strong>Telegram en tu teléfono</strong>Compartes tu contacto con un botón. Nunca escribes el número, así que nadie puede mandarle cobros a otra persona.</li>
             <li><strong>Un banco con CoDi activo</strong>En el mismo número que usas en Telegram. Ahí te llega el cobro para aprobarlo.</li>
-            <li><strong>Unos centavos</strong>El cobro de ejemplo es de $0.16 y llega a la cuenta del equipo, que hace de proveedor.</li>
+            <li><strong>Unos centavos</strong>El cobro de ejemplo es de $0.16 y llega a una cuenta de pruebas de Pey. No se devuelve.</li>
           </ul>
         </div>
       </div>

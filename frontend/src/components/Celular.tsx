@@ -22,7 +22,7 @@ export function Celular({ ejemplo }: { ejemplo: Ejemplo }) {
             <dt>Concepto</dt>
             <dd>{r.entregado} refrescos · {a.entregado} aguas · {g.entregado} galletas</dd>
             <dt>Para</dt>
-            <dd>Proveedor <small>(en la demo, el equipo)</small></dd>
+            <dd>Proveedor <small>(en la demo, cuenta de pruebas de Pey)</small></dd>
           </dl>
           {!aprobado && (
             <button type="button" className="boton primario ancho" onClick={() => setAprobado(true)}>Aprobar</button>

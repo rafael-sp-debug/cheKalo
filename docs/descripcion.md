@@ -26,7 +26,7 @@ El dinero va directo de la tienda al proveedor; cheKalo nunca lo guarda y la tie
 - **Cobro por push (`POST /codi/pn`) o QR**, con el monto ajustado, una referencia propia y 6 minutos de vigencia.
 - **Webhook firmado.** Verificamos la firma y procesamos cada aviso una sola vez, aunque llegue repetido.
 - **Consulta de transacciones (`GET /transaction/{id}`).** Un conciliador revisa cada minuto los cobros pendientes: un aviso perdido no deja un pago sin registrar.
-- **Cuentas receptoras (`bankAccountId`).** Cada proveedor cobra a su cuenta; en la demo, los centavos llegan a la del equipo.
+- **Cuentas receptoras (`bankAccountId`).** Cada proveedor cobra a su cuenta; en la demo, los centavos llegan a una cuenta de pruebas de Pey.
 
 ## Cómo evitamos cobrar dos veces
 
