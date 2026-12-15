@@ -487,6 +487,20 @@ tbody th { font-weight: 600; }
 .pedido-pago, .pedido-fecha { color: var(--tenue); font-size: .9375rem; }
 .pedido-pago.si { color: var(--acento); font-weight: 700; }
 .pedido-fecha { text-align: right; }
+/* Al pasar el ratón: franja a la izquierda, el estado se recorre y el total viejo se tacha, como en la nota. */
+.pedido-antes { position: relative; }
+@media (hover: hover) {
+  .pedido-fila { position: relative; transition: background-color var(--dur-rapida) var(--curva); }
+  .pedido-fila::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 6px; background: var(--carton); transform: scaleY(0); transition: transform var(--dur-normal) var(--curva); }
+  .pedido-fila.pagada::before { background: var(--acento); }
+  .pedido-estado { transition: transform var(--dur-normal) var(--curva); }
+  .pedido-antes::after { content: ""; position: absolute; left: -3px; right: -3px; top: 50%; height: 2px; background: var(--alerta); transform: scaleX(0); transform-origin: left center; transition: transform var(--dur-normal) var(--curva); }
+  .pedido-fila:hover { background: var(--fondo); }
+  .pedido-fila.pagada:hover { background: var(--acento-suave); }
+  .pedido-fila:hover::before { transform: none; }
+  .pedido-fila:hover .pedido-estado { transform: translateX(8px); }
+  .pedido-fila:hover .pedido-antes::after { transform: none; }
+}
 .video-cuerpo { display: grid; gap: var(--e-8); align-items: center; }
 .video-nota { margin: 0; font-weight: 700; color: var(--acento-hondo); }
 .cartel {
