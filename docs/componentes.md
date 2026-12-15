@@ -9,8 +9,9 @@ Todo lo que cheKalo usa y no escribimos nosotros. Las versiones son las fijadas 
 | API de Pey (`api.pey.mx`) | Enviar cobros CoDi, recibir el aviso de pago y consultar transacciones | Monto, teléfono de la tienda, referencia numérica y la clave interna del cobro |
 | CoDi (vía Pey) y el banco de la tienda | La tienda aprueba el pago en la app de su banco | Lo que Pey le envía |
 | Telegram Bot API | Conversación con repartidor y tienda, contacto verificado y fotos | Mensajes, contacto compartido y fotos de evidencia |
-| Proveedor de IA | Interpretar mensajes libres del repartidor. Solo propone; el total lo calcula el código y lo confirma una persona | Texto del mensaje. **Pendiente: decidir proveedor o ir sin IA (tarea 008)** |
-| Servidor VPS con Ubuntu 22.04 | Correr el programa y la base de datos | Todo lo anterior. **Pendiente: proveedor** |
+| Servidor en Amazon EC2 con Ubuntu 22.04 | Correr el programa y la base de datos | Todo lo anterior |
+
+El producto no usa ningún servicio de IA: el bot entiende los mensajes del repartidor con reglas, y si duda muestra los botones.
 
 ## Programa (Python 3.10)
 
