@@ -260,6 +260,9 @@ async def test_el_menu_tiene_los_comandos_que_el_bot_atiende(escena):
     # La página lista los mismos comandos.
     pagina = (RAIZ / "frontend/src/components/Comandos.tsx").read_text(encoding="utf-8")
     assert set(re.findall(r'comando: "/([a-z]+)"', pagina)) == nombres
+    # Y sus ejemplos usan las frases del bot.
+    for frase in (*textos.AYUDA.splitlines(), textos.DEMO_INTRO.splitlines()[0], textos.CANCELADO):
+        assert frase in pagina
 
 
 async def test_si_telegram_rechaza_el_menu_el_bot_sigue(escena, monkeypatch):
