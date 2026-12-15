@@ -23,12 +23,12 @@ El cobro llega a la cuenta del equipo, que hace de proveedor. cheKalo no guarda 
 
 ## Antes de empezar: la página
 
-Abre **<página>**. Al bajar, la página cuenta el mismo recorrido que vas a hacer, en 6 pasos, y cómo viaja el cobro
+Abre **https://chekalo.duckdns.org**. Al bajar, la página cuenta el mismo recorrido que vas a hacer, en 6 pasos, y cómo viaja el cobro
 entre el bot, cheKalo, Pey y tu banco. Al final están los últimos pedidos de la demo, sin nombres ni teléfonos.
 
 ## La demo, paso a paso
 
-1. **Entra al bot.** Toca «Probar la demo» en la página, o abre **<bot>** en Telegram y escribe `/demo`.
+1. **Entra al bot.** Toca «Probar la demo» en la página, o abre **https://t.me/chekalo_mx_bot** en Telegram y escribe `/demo`.
 2. **Comparte tu número.** Toca el botón «Compartir mi teléfono». El bot toma el número de tu cuenta de Telegram; no
    se puede escribir a mano, así que nadie puede mandarle cobros a otra persona.
 3. **Como repartidor, revisa el pedido.** El bot muestra un pedido de ejemplo: 10 refrescos, 5 aguas y 4 galletas, a
