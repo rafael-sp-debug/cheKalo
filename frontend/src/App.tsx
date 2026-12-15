@@ -3,6 +3,7 @@ import { Portada, Cabecera } from "./components/Portada";
 import { Revelar } from "./components/Revelar";
 import { Prueba } from "./components/Prueba";
 import { PedidosDemo } from "./components/PedidosDemo";
+import { Codigo } from "./components/Codigo";
 import { Conexion } from "./components/Conexion";
 import { Recorrido } from "./components/Recorrido";
 import { Sigue } from "./components/Sigue";
@@ -25,6 +26,7 @@ export function App() {
           <Prueba config={config} recargar={recargar} />
           <PedidosDemo />
           <Sigue />
+          <Codigo />
         </main>
         <Revelar as="footer" className="pie">
           <p className="pie-titulo">Hackatón México 2026 · proyecto en construcción</p>
