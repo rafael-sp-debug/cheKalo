@@ -223,7 +223,44 @@ describe("Comandos del bot", () => {
     render(<App />);
     const seccion = screen.getByRole("region", { name: "Pruébalo tú" });
     expect(within(seccion).getByRole("heading", { name: "Comandos del bot" })).toBeInTheDocument();
-    expect(within(seccion).getAllByRole("term").map((t) => t.textContent)).toEqual(
+    expect([...seccion.querySelectorAll(".comando strong")].map((t) => t.textContent)).toEqual(
       ["/demo", "/pedidos", "/entregas", "/resumen", "/ayuda", "/invitar", "/cancelar"]);
+  });
+
+  // Ancho simulado: solo responde que sí a las consultas de ancho si `ancha`.
+  const pantalla = (ancha: boolean) => vi.stubGlobal("matchMedia", (consulta: string) => ({
+    matches: ancha && consulta.includes("min-width"), media: consulta, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+  }));
+
+  it("en pantalla ancha el teléfono invita a tocar y luego cambia con cada comando", async () => {
+    simularRed({ "/api/publico/config": { json: { bot_usuario: null, video_url: null } }, ...SIN_PEDIDOS });
+    pantalla(true);
+    render(<App />);
+    const u = userEvent.setup();
+    const ejemplo = within(screen.getByRole("group", { name: "Ejemplo de la respuesta del bot" }));
+    expect(ejemplo.getByText(/Toca un comando/)).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: /^\/invitar/ }));
+    expect(ejemplo.getByText(/Manda este enlace a tu repartidor/)).toBeInTheDocument();
+    expect(ejemplo.queryByText(/Toca un comando/)).toBeNull();
+  });
+
+  it("en el teléfono despliega la respuesta de un comando a la vez y la cierra al tocarlo de nuevo", async () => {
+    simularRed({ "/api/publico/config": { json: { bot_usuario: null, video_url: null } }, ...SIN_PEDIDOS });
+    vi.stubGlobal("scrollBy", vi.fn());
+    pantalla(false);
+    render(<App />);
+    const u = userEvent.setup();
+    const ejemplo = () => screen.queryByRole("group", { name: "Ejemplo de la respuesta del bot" });
+    expect(ejemplo()).toBeNull();
+    const resumen = screen.getByRole("button", { name: /^\/resumen/ });
+    await u.click(resumen);
+    expect(resumen).toHaveAttribute("aria-expanded", "true");
+    expect(within(ejemplo()!).getByText("Cobrado hoy: $0.16 (1 pedido)")).toBeInTheDocument();
+    const cancelar = screen.getByRole("button", { name: /^\/cancelar/ });
+    await u.click(cancelar);
+    expect(resumen).toHaveAttribute("aria-expanded", "false");
+    expect(within(ejemplo()!).getByText("Pedido cancelado.")).toBeInTheDocument();
+    await u.click(cancelar);
+    expect(ejemplo()).toBeNull();
   });
 });

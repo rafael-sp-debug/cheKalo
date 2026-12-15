@@ -525,12 +525,22 @@ tbody th { font-weight: 600; }
 
 .comandos { margin-top: var(--e-16); }
 .comandos h3 { font-size: 1.5rem; margin-bottom: var(--e-2); }
-.comandos-grupos { display: grid; gap: var(--e-6) var(--e-12); margin-top: var(--e-6); }
+.comandos-cuerpo { margin-top: var(--e-6); }
+.comandos-grupo + .comandos-grupo { margin-top: var(--e-8); }
 .comandos h4 { font-size: 1.0625rem; margin-bottom: var(--e-2); }
-.comandos dl { margin: 0; }
-.comando { display: grid; grid-template-columns: 6.5rem 1fr; gap: var(--e-3); padding: var(--e-3) 0; border-top: 1px solid var(--linea); }
-.comando dt { font-weight: 700; color: var(--acento); }
-.comando dd { margin: 0; }
+.comandos-grupo ul:not(.chat-lista) { list-style: none; margin: 0; padding: 0; }
+.comandos-grupo > ul > li { border-top: 1px solid var(--linea); }
+.comando { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--e-3); align-items: center; width: 100%; padding: var(--e-3); border: 0; border-radius: var(--r-ch); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color var(--dur-rapida) var(--curva), box-shadow var(--dur-normal) var(--curva); }
+.comando strong { color: var(--acento); }
+.comando > span { grid-row: 2; }
+.comando svg { grid-area: 1 / 2 / 3 / 3; width: 1rem; fill: none; stroke: var(--acento); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; rotate: 90deg; transition: rotate var(--dur-normal) var(--curva), translate var(--dur-normal) var(--curva); }
+.comando:hover { background: var(--kraft); }
+.comando[aria-expanded="true"] { background: var(--acento-suave); box-shadow: inset 6px 0 0 var(--acento); }
+.comando[aria-expanded="true"] svg { rotate: -90deg; }
+.comandos-ejemplo { padding-block: var(--e-4) var(--e-6); }
+.comandos-ejemplo .telefono { width: min(100%, 21rem); }
+.comandos-ejemplo .telefono-pantalla { aspect-ratio: auto; min-height: 19rem; }
+.chip.tocado { background: var(--p-acento); color: var(--superficie); }
 
 .repisa { list-style: none; margin: var(--e-8) 0 0; padding: 0; display: grid; gap: var(--e-6); }
 .repisa li { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: var(--e-4); align-items: center; }
@@ -587,9 +597,16 @@ tbody th { font-weight: 600; }
   .cabecera nav .nav-extra { display: inline-flex; }
   .pedido-fila { grid-template-columns: 1.4fr 1.2fr .8fr .9fr; align-items: baseline; }
   .pedido-montos, .pedido-fecha { text-align: left; }
-  .comandos-grupos { grid-template-columns: 1fr 1fr; }
 }
 @media (min-width: 56rem) {
+  .comandos-cuerpo { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--e-12); align-items: start; }
+  .comandos-ejemplo { position: sticky; top: calc(var(--alto-cab) + var(--e-4)); padding: 0; }
+  .comandos-ejemplo .telefono-pantalla { height: min(33rem, calc(100vh - var(--alto-cab) - var(--e-16))); }
+  .comando { grid-template-columns: 6.5rem 1fr auto; align-items: baseline; }
+  .comando > span { grid-row: auto; }
+  .comando svg { grid-area: auto; align-self: center; }
+  .comando svg, .comando[aria-expanded="true"] svg { rotate: none; }
+  .comando[aria-expanded="true"] svg { translate: 4px 0; }
   :root { --margen: var(--e-8); --sep: var(--e-24); }
   .portada { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--e-16); padding-top: var(--e-16); }
   .portada .ticket-caja { justify-self: end; }
