@@ -9,9 +9,9 @@ import { CabeceraChat, Telefono } from "./Telefono";
 // Cada persona tiene su propio teléfono, para que se vea quién hace qué.
 
 type Rol = "repartidor" | "tienda";
-interface Mensaje { id: number; en: Rol; de: "bot" | "yo"; lineas: string[] }
+interface Mensaje { id: number; en: Rol; de: "bot" | "yo"; lineas: string[]; ticket?: Linea[] }
 interface Boton { texto: string; accion: () => void; principal?: boolean; etiqueta?: string }
-type Etapa = "inicio" | "ajuste" | "foto" | "confirmar" | "tienda" | "banco" | "fin";
+type Etapa = "inicio" | "ajuste" | "foto" | "confirmar" | "tienda" | "banco" | "pagado" | "calificar" | "devuelta" | "fin";
 interface Respuesta { bot: Omit<Mensaje, "id">[]; despues: Etapa }
 
 const ROLES = ["repartidor", "tienda"] as const;
@@ -28,9 +28,14 @@ const TURNO: Record<Etapa, [string, string]> = {
   confirmar: ["Eres el repartidor", "Confirma, y el desglose le llega a la tienda."],
   tienda: ["Ahora eres la tienda", "Revisa lo que llegó y decide si pagas."],
   banco: ["Ahora eres la tienda", "Apruebas el cobro en la app de tu banco."],
+  pagado: ["Pagado", "La tienda ya tiene su comprobante. Puede pedir lo que faltó o calificar."],
+  calificar: ["Ahora eres la tienda", "Califica la entrega. Solo la ve tu proveedor."],
+  devuelta: ["Eres el repartidor", "Ahora te toca calificar a la tienda."],
   fin: ["Listo", "Cada quien recibió el aviso en su propio teléfono."],
 };
-const rolDe = (e: Etapa): Rol => (e === "tienda" || e === "banco" ? "tienda" : "repartidor");
+const DE_TIENDA: Etapa[] = ["tienda", "banco", "pagado", "calificar"];
+const rolDe = (e: Etapa): Rol => (DE_TIENDA.includes(e) ? "tienda" : "repartidor");
+const estrellas = (n: number) => "★".repeat(n) + "☆".repeat(5 - n);
 
 // Arranca con todo entregado; la persona marca lo que faltó.
 const BASE: Linea[] = ejemplo("demo").lineas.map((l) => ({ ...l, entregado: l.pedido }));
@@ -43,6 +48,8 @@ const desglose = (ls: Linea[]) => {
   return cambios.length ? cambios.map((l) => `${l.nombre}: ${l.pedido} → ${l.entregado}`) : ["Llegó todo completo"];
 };
 
+const faltantes = (ls: Linea[]) => ls.filter((l) => l.entregado < l.pedido).map((l) => `${l.nombre}: ${l.pedido - l.entregado}`);
+
 const inicial = (): Mensaje[] => [
   { id: 0, en: "repartidor", de: "bot", lineas: ["Pedido de hoy", resumen(BASE), `Total: ${dinero(TOTAL_PEDIDO)}`] },
 ];
@@ -51,6 +58,21 @@ const agregar = (ms: Mensaje[], nuevos: Omit<Mensaje, "id">[]) => {
   const desde = Math.max(-1, ...ms.map((x) => x.id)) + 1;
   return [...ms, ...nuevos.map((n, i) => ({ ...n, id: desde + i }))];
 };
+
+function MiniTicket({ lineas }: { lineas: Linea[] }) {
+  return (
+    <div className="mini-ticket num" role="group" aria-label="Comprobante de pago (ejemplo)">
+      <p className="mini-titulo">Comprobante de pago</p>
+      <p className="mini-fila mini-enc"><span>Artículo</span><span>Pedido</span><span>Llegó</span></p>
+      {lineas.map((l) => (
+        <p key={l.clave} className="mini-fila">
+          <span>{l.nombre}</span><span>{l.pedido}</span><span className={l.entregado < l.pedido ? "ticket-falta" : undefined}>{l.entregado}</span>
+        </p>
+      ))}
+      <p className="mini-total"><span>Pagado</span><span>{dinero(totalDe(lineas))}</span></p>
+    </div>
+  );
+}
 
 function Burbuja({ msg }: { msg: Mensaje }) {
   const reducido = useReducedMotion();
@@ -62,6 +84,7 @@ function Burbuja({ msg }: { msg: Mensaje }) {
       transition={{ duration: reducido ? duracion.rapida : duracion.normal, ease: curva.suave }}
     >
       {msg.lineas.map((l, i) => <span key={i} className="linea">{l}</span>)}
+      {msg.ticket && <MiniTicket lineas={msg.ticket} />}
     </m.li>
   );
 }
@@ -72,6 +95,7 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
   const [etapa, setEtapa] = useState<Etapa>("inicio");
   // Lo que el bot está por contestar; mientras exista, "escribe".
   const [pendiente, setPendiente] = useState<Respuesta | null>(null);
+  const [pidio, setPidio] = useState(false);
   const [interactuo, setInteractuo] = useState(false);
   // En celular se ve un teléfono a la vez: el de quien tiene el turno, salvo que se elija el otro.
   const [mirando, setMirando] = useState<Rol>("repartidor");
@@ -94,8 +118,8 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
     setInteractuo(true);
     // Cada teléfono guarda solo su último intercambio: no hay que deslizar.
     setMensajes((ms) => {
-      const ultimo = ms.filter((x) => x.en === turno && x.de === "bot").slice(-1);
-      const quedan = [...ms.filter((x) => x.en !== turno), ...ultimo];
+      const ultimo = ms.filter((x) => x.en === turno && x.de === "bot").slice(-1).map((x) => ({ ...x, ticket: undefined }));
+      const quedan = [...ms.filter((x) => x.en !== turno).slice(-2), ...ultimo];
       return yo ? agregar(quedan, [{ en: turno, de: "yo", lineas: [yo] }]) : quedan;
     });
     if (pausa === 0) entregar({ bot, despues });
@@ -111,6 +135,7 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
   const empezar = () => {
     setPendiente(null);
     setLineas(BASE);
+    setPidio(false);
     setMensajes(inicial());
     setEtapa("inicio");
     setMirando("repartidor");
@@ -141,6 +166,24 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
 
   const pedirConfirmacion = (yo: string) =>
     responder(yo, [alRepartidor(...desglose(lineas), `A cobrar: ${dinero(total)}`, "¿Lo confirmas?")], "confirmar");
+
+  const faltan = faltantes(lineas);
+  const pedirFaltantes = () => {
+    setPidio(true);
+    responder("Pedir lo que faltó", [
+      aLaTienda("Listo. Se lo pedí a tu proveedor:", ...faltan, "Se cobra aparte, y solo lo que llegue."),
+      alRepartidor("La tienda pide lo que faltó:", ...faltan, "Ya es un pedido nuevo."),
+    ], "pagado");
+  };
+  const calificar = (n: number) => etapa === "calificar"
+    ? responder(estrellas(n), [
+      aLaTienda("Gracias. Le avisé a tu proveedor."),
+      alRepartidor(`La tienda calificó la entrega: ${estrellas(n)}`, "¿Cómo te fue con la tienda?"),
+    ], "devuelta")
+    : responder(estrellas(n), [
+      alRepartidor("Gracias. Le avisé a la tienda."),
+      aLaTienda(`Tu proveedor te calificó: ${estrellas(n)}`),
+    ], "fin");
 
   const botones: Boton[] = (() => {
     switch (etapa) {
@@ -180,15 +223,23 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
           { texto: `Aceptar y pagar ${dinero(total)}`, principal: true, accion: () => responder(`Aceptar y pagar ${dinero(total)}`, [aLaTienda("Te llegó el cobro CoDi a tu banco.")], "banco") },
           { texto: "Objetar", accion: () => responder("Objetar: faltó una caja completa", [aLaTienda("Listo. Le avisé al repartidor."), alRepartidor("La tienda no está de acuerdo: faltó una caja completa.", "No se cobró nada.")], "fin") },
         ];
+      case "pagado":
+        return [
+          ...(faltan.length > 0 && !pidio ? [{ texto: "Pedir lo que faltó", principal: true, accion: pedirFaltantes }] : []),
+          { texto: "Calificar la entrega", principal: pidio || faltan.length === 0, accion: () => responder("Calificar la entrega", [aLaTienda("¿Cómo estuvo la entrega?", "1 es mal y 5 es excelente.")], "calificar") },
+        ];
+      case "calificar":
+      case "devuelta":
+        return [1, 2, 3, 4, 5].map((n) => ({ texto: `${n} ★`, etiqueta: `${n} de 5 estrellas`, accion: () => calificar(n) }));
       default:
         return [];
     }
   })();
 
   const aprobar = () => responder(null, [
-    aLaTienda(`Pagado: ${dinero(total)} ✓`, "Solo pagaste lo que llegó."),
+    { ...aLaTienda(`Pagado: ${dinero(total)} ✓`, "Solo pagaste lo que llegó."), ticket: lineas },
     alRepartidor(`La tienda pagó ${dinero(total)} ✓`, "Entrega cerrada."),
-  ], "fin");
+  ], "pagado");
   const rechazar = () => responder(null, [
     aLaTienda("El cobro no se aprobó. Puedes pedir otro desde /pedidos."),
     alRepartidor("La tienda todavía no paga."),
@@ -213,6 +264,7 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
         {ROLES.map((rol) => {
           const activo = etapa !== "fin" && turno === rol;
           const suyos = mensajes.filter((x) => x.en === rol);
+          const espera = etapa === "devuelta" ? "Esperando la calificación del repartidor." : ESPERA[rol];
           const escribe = pendiente?.bot.some((b) => b.en === rol) ?? false;
           return (
             <div key={rol} className="demo-lado" data-rol={rol} data-activo={activo || undefined} data-oculto={mirando !== rol || undefined}>
@@ -223,7 +275,7 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
                     {suyos.map((msg) => <Burbuja key={msg.id} msg={msg} />)}
                   </ul>
                   {escribe && <p className="escribiendo" aria-hidden="true"><span /><span /><span /></p>}
-                  {!activo && !escribe && etapa !== "fin" && <p className="demo-espera">{ESPERA[rol]}</p>}
+                  {!activo && !escribe && etapa !== "fin" && <p className="demo-espera">{espera}</p>}
                 </div>
 
                 {activo && !escribiendo && botones.length > 0 && (
@@ -231,7 +283,7 @@ export function DemoTelefono({ pausa = 650 }: { pausa?: number }) {
                     {etapa === "ajuste" && (
                       <p className="demo-total num" aria-live="polite">A cobrar: {dinero(total)}{total !== TOTAL_PEDIDO && <> <s>{dinero(TOTAL_PEDIDO)}</s></>}</p>
                     )}
-                    <div className={`teclas${etapa === "ajuste" ? " dos" : ""}`}>
+                    <div className={`teclas${etapa === "ajuste" ? " dos" : etapa === "calificar" || etapa === "devuelta" ? " cinco" : ""}`}>
                       {botones.map((b, i) => (
                         <button key={`${etapa}-${i}`} type="button" aria-label={b.etiqueta} className={`tecla${b.principal ? " principal" : ""}`} onClick={b.accion}>{b.texto}</button>
                       ))}

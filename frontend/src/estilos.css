@@ -349,6 +349,15 @@ tbody th { font-weight: 600; }
 .demo-mensajes { flex: 1; min-height: 0; overflow-y: auto; padding: var(--e-3); scroll-behavior: smooth; }
 .demo-teclado { flex: none; padding: var(--e-2); background: var(--superficie); border-top: 1px solid var(--p-linea); }
 .demo-teclado:empty { display: none; }
+.demo-teclado .cinco { grid-template-columns: repeat(5, 1fr); }
+.demo-teclado .cinco .tecla { padding-inline: 2px; }
+.mini-ticket { margin-top: var(--e-2); padding: var(--e-2) var(--e-3); background: var(--superficie); border: 1px dashed var(--p-linea); border-radius: var(--r-ch); font-size: .8125rem; line-height: 1.5; }
+.mini-ticket p { margin: 0; }
+.mini-titulo { text-align: center; font-weight: 700; }
+.mini-fila { display: grid; grid-template-columns: 1fr 3.5rem 3rem; }
+.mini-fila > :not(:first-child) { text-align: right; }
+.mini-enc { color: var(--p-tenue); }
+.mini-total { display: flex; justify-content: space-between; border-top: 1px dashed var(--p-linea); margin-top: 2px; padding-top: 2px; font-weight: 700; color: var(--p-acento); }
 .teclas { display: grid; gap: 6px; }
 .teclas.dos { grid-template-columns: 1fr 1fr; }
 .teclas.dos .tecla:nth-last-child(-n+2) { margin-top: 2px; }
@@ -502,7 +511,7 @@ tbody th { font-weight: 600; }
   .cabecera nav .nav-extra { display: inline-flex; }
   .pedido-fila { grid-template-columns: 1.4fr 1.2fr .8fr .9fr; align-items: baseline; }
   .pedido-montos, .pedido-fecha { text-align: left; }
-  .sigue { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+  .sigue { grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); }
   .comandos-grupos { grid-template-columns: 1fr 1fr; }
 }
 @media (min-width: 56rem) {
