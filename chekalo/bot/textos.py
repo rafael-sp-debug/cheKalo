@@ -4,6 +4,7 @@ from __future__ import annotations
 from html import escape
 
 from chekalo.pedidos.calculo import importe, pesos
+from chekalo.pedidos.resumen import DESFASE_S, DIA_S
 
 def rotulo(rol: str, texto: str) -> str:
     """En la demo una persona es repartidor y tienda; cada mensaje dice cuál es."""
@@ -261,6 +262,69 @@ def aviso_calificacion(lado: str, tienda: str, folio: str, n: int) -> str:
 def aviso_comentario(lado: str, tienda: str, folio: str, comentario: str) -> str:
     quien = escape(tienda) if lado == "TIENDA" else "el proveedor"
     return f"Comentario de {quien} sobre el pedido {escape(folio)}:\n«{escape(comentario)}»"
+
+
+RECIBIDO_ENTRADA = "¿Quieres ver qué has recibido en los últimos 30 días?"
+SIN_RECIBIDO = "Todavía no tienes pedidos recibidos en los últimos 30 días."
+SIN_TIENDAS = "Ninguna tienda ha aceptado pedidos en los últimos 30 días."
+
+
+def _corto(texto: str, maximo: int) -> str:
+    """El texto ajeno se corta antes de `escape`, para no partir una entidad."""
+    return texto if len(texto) <= maximo else texto[:maximo] + "…"
+
+
+def _hace(desde: int, ahora: int) -> str:
+    dias = (ahora - DESFASE_S) // DIA_S - (desde - DESFASE_S) // DIA_S  # días de calendario, como en resumen.py
+    return "hoy" if dias <= 0 else "ayer" if dias == 1 else f"hace {dias} días"
+
+
+def _mas(n: int, uno: str, varios: str) -> str:
+    return f"…y {n} {uno if n == 1 else varios} más."
+
+
+def recibido(r: dict) -> str:
+    """`r` es un elemento de `historial.recibido`."""
+    n = r["pedidos"]
+    renglones = [f"<b>Lo que has recibido de {escape(_corto(r['proveedor'], 60))}</b>",
+                 f"{'Pedido que aceptaste' if n == 1 else 'Pedidos que aceptaste'}, de los últimos 30 días: {n}."]
+    for a in r["articulos"]:
+        detalle = [f"{'llegó' if a['llegaron'] == 1 else 'llegaron'} {a['llegaron']}"]
+        detalle += [f"{'faltó' if a['faltante'] == 1 else 'faltaron'} {a['faltante']}"] if a["faltante"] else []
+        detalle += [_danadas(a["danada"])] if a["danada"] else []
+        renglones.append(f"• {escape(_corto(a['articulo'], 60))}: {' · '.join(detalle)}")
+    if r["otros"]:
+        renglones.append(_mas(r["otros"], "artículo", "artículos"))
+    renglones.append("Es lo que llegó, no lo que te queda en la tienda.")
+    texto = "\n".join(renglones)
+    return rotulo("tienda", texto) if r["es_demo"] else texto
+
+
+def tiendas_lista(r: dict, ahora: int) -> str:
+    """`r` sale de `historial.tiendas` y trae al menos una tienda."""
+    renglones = ["<b>Lo que piden tus tiendas</b>",
+                 "Últimos 30 días. Primero, las que llevan más tiempo sin pedir:"]
+    renglones += [f"• {escape(_corto(t['nombre'], 40))}: último pedido {_hace(t['ultimo'], ahora)}"
+                  for t in r["tiendas"]]
+    if r["otras"]:
+        renglones.append(_mas(r["otras"], "tienda", "tiendas"))
+    renglones.append("Toca una para ver qué pide más.")
+    texto = "\n".join(renglones)
+    return rotulo("proveedor", texto) if r["es_demo"] else texto
+
+
+def sin_piezas(tienda: str) -> str:
+    return f"No hay artículos que le pueda proponer a {escape(_corto(tienda, 40))}."
+
+
+def detalle_tienda(tienda: dict, ultimo: int, ahora: int, piezas: list[dict]) -> str:
+    """`piezas` sale de `historial.lo_mas_pedido`."""
+    renglones = [f"<b>Lo que más pide {escape(_corto(tienda['nombre'], 40))}</b>",
+                 f"Últimos 30 días. Último pedido: {_hace(ultimo, ahora)}."]
+    renglones += [f"• {escape(_corto(x['articulo'], 60))}: {x['pedidas']} en {_pedidos(x['pedidos'])}."
+                  f" La última vez, {x['cantidad']} a {pesos(x['precio_centavos'])}" for x in piezas]
+    texto = "\n".join(renglones)
+    return rotulo("proveedor", texto) if tienda["es_demo"] else texto
 
 
 def _danadas(n: int) -> str:

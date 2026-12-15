@@ -17,7 +17,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Mess
 from chekalo import contrato as c
 from chekalo.bot import teclados, textos
 from chekalo.codigo import codigo_de_cobro
-from chekalo.pedidos import accesos, demo as pedido_demo, servicio
+from chekalo.pedidos import accesos, demo as pedido_demo, historial, servicio
 from chekalo.db import conectar
 from chekalo.interprete.reglas import interpretar
 from chekalo.pedidos.calculo import pesos, total_centavos
@@ -31,6 +31,8 @@ ACCIONES_DE_PEDIDO = ("abrir", "completa", "problema", "falta", "dano", "reinici
                       "pedirfalta", "calentrega", "caltienda", "estentrega", "esttienda", "comentrega", "comtienda")
 ACCIONES_DE_TIENDA = ("aceptar", "aceptarqr", "cobrar", "qr", "objetar", "pedirfalta", "calentrega",
                       "estentrega", "comentrega")
+# Cuántos números lleva cada botón que no es de un pedido: con otra cantidad no hace nada.
+NUMEROS_DE_HISTORIAL = {"recibido": 0, "tiendas": 0, "pide": 1}
 VIGENCIA_COMENTARIO_S = 900
 MAX_ERRORES_EXCEL = 30  # un mensaje de Telegram no pasa de 4096 caracteres
 
@@ -291,6 +293,11 @@ async def _mostrar_pedidos(update, context, con, uid) -> None:
             return await enviar(update, textos.PEDIR_CONTACTO, teclados.contacto())
         return await enviar(update, textos.SIN_PEDIDOS_TIENDA)
     cobros, mostrados = context.bot_data["cobros"], 0
+    recibidos = historial.recibido(con, uid, int(time.time()))
+    if recibidos:
+        entrada = textos.RECIBIDO_ENTRADA
+        await enviar(update, textos.rotulo("tienda", entrada) if any(r["es_demo"] for r in recibidos) else entrada,
+                     teclados.recibido())
     for t in tiendas:
         if t["es_demo"]:
             pass  # aceptar el pedido ya guarda el consentimiento; no hace falta otro paso
@@ -368,8 +375,12 @@ async def cancelar(update, context, con, uid):
 @manejador
 async def resumen(update, context, con, uid):
     _limpiar_paso(con, uid)
-    datos = resumen_del_dia(con, uid, int(time.time()))
-    await enviar(update, textos.SIN_RESUMEN if datos is None else textos.resumen(datos))
+    ahora = int(time.time())
+    datos = resumen_del_dia(con, uid, ahora)
+    if datos is None:
+        return await enviar(update, textos.SIN_RESUMEN)
+    mias = historial.tiendas(con, uid, ahora)
+    await enviar(update, textos.resumen(datos), teclados.piden_tiendas() if mias["tiendas"] else None)
 
 
 @manejador
@@ -630,6 +641,33 @@ async def _verificar(update, context, con, uid, tienda_id):
     await _mostrar_cobro(update, con, await context.bot_data["cobros"].verificar_tienda(tienda_id, uid))
 
 
+async def _recibido(update, context, con, uid):
+    recibidos = historial.recibido(con, uid, int(time.time()))
+    for r in recibidos:
+        await enviar(update, textos.recibido(r))
+    if not recibidos:
+        await enviar(update, textos.rotulo("tienda", textos.SIN_RECIBIDO) if _en_demo(con, uid) else textos.SIN_RECIBIDO)
+
+
+async def _tiendas(update, context, con, uid):
+    mias = historial.tiendas(con, uid, int(time.time()))
+    if mias is None:
+        raise c.SinPermiso(f"usuario {uid} no es proveedor")
+    if not mias["tiendas"]:
+        return await enviar(update, textos.rotulo("proveedor", textos.SIN_TIENDAS) if mias["es_demo"]
+                            else textos.SIN_TIENDAS)
+    await enviar(update, textos.tiendas_lista(mias, int(time.time())), teclados.tiendas(mias["tiendas"]))
+
+
+async def _pide(update, context, con, uid, tienda_id):
+    tienda, ahora = historial.exigir_tienda_de(con, tienda_id, uid), int(time.time())
+    piezas = historial.lo_mas_pedido(con, tienda_id, uid, ahora, context.bot_data["cfg"].monto_maximo_centavos)
+    if not piezas:
+        sin = textos.sin_piezas(tienda["nombre"])
+        return await enviar(update, textos.rotulo("proveedor", sin) if tienda["es_demo"] else sin)
+    await enviar(update, textos.detalle_tienda(tienda, historial.ultimo_pedido(con, tienda_id, uid), ahora, piezas))
+
+
 async def _cancelar(update, context, con, uid, pid):
     servicio.cancelar(con, pid, uid)
     await _editar(update, textos.CANCELADO)
@@ -647,6 +685,7 @@ ACCIONES = {
     "esttienda": functools.partial(_estrellas, lado="PROVEEDOR"),
     "comentrega": functools.partial(_pedir_comentario, lado="TIENDA"),
     "comtienda": functools.partial(_pedir_comentario, lado="PROVEEDOR"),
+    "recibido": _recibido, "tiendas": _tiendas, "pide": _pide,
     "consentir": _consentir, "verificar": _verificar, "cancelar": _cancelar,
 }
 
@@ -655,6 +694,8 @@ ACCIONES = {
 async def boton(update, context, con, uid):
     accion, *numeros = update.callback_query.data.split(":")
     if accion not in ACCIONES or not all(n.isdigit() for n in numeros):
+        return
+    if accion in NUMEROS_DE_HISTORIAL and len(numeros) != NUMEROS_DE_HISTORIAL[accion]:
         return
     if accion not in ("comentrega", "comtienda") and (_contexto_actual(con, uid)[1] or "").startswith("COMENTARIO:"):
         _contexto(con, uid, None, None)

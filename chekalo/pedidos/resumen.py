@@ -14,7 +14,7 @@ _ALCANCE = (" FROM pedidos p JOIN proveedores pr ON pr.id = p.proveedor_id"
 
 def resumen_del_dia(con, uid: int, ahora: int) -> Optional[dict]:
     """Cobrado hoy, por cobrar, incidencias de hoy y calificación recibida. None si la persona no puede ver nada."""
-    proveedor = _proveedor(con, uid)
+    proveedor = proveedor_de(con, uid)
     if proveedor is None:
         return None
     inicio = (ahora - DESFASE_S) // DIA_S * DIA_S + DESFASE_S
@@ -44,7 +44,7 @@ def resumen_del_dia(con, uid: int, ahora: int) -> Optional[dict]:
             "calificacion": {"promedio": cal[0], "total": cal[1]} if cal[1] else None}
 
 
-def _proveedor(con, uid: int):
+def proveedor_de(con, uid: int):
     """Misma regla que manejadores._proveedor; sin membresía, la demo de quien tiene pedidos de ejemplo."""
     demo = con.execute("SELECT pr.id, pr.es_demo FROM pedidos p JOIN proveedores pr ON pr.id = p.proveedor_id"
                        " WHERE pr.es_demo=1 AND p.repartidor_id=? LIMIT 1", (uid,)).fetchone()
