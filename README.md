@@ -214,3 +214,11 @@ Para desplegar en un servidor, sigue [despliegue/README.md](despliegue/README.md
 ## Llaves y datos privados
 
 Las llaves de pey, los tokens del bot y los datos de clientes no se suben al repositorio.
+
+## Licencia
+
+Copyright (C) 2026 Rafael Soto Padilla y Leyberth Jaaziel Castillo Guerra.
+
+cheKalo es software libre bajo la [GNU Affero General Public License v3.0](LICENSE). Puedes usarlo, estudiarlo y
+modificarlo, pero si lo distribuyes o lo ofreces como servicio en red, debes publicar tu código fuente bajo la misma
+licencia. Para otros términos de uso, contacta al equipo.
